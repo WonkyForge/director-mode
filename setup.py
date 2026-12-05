@@ -27,7 +27,7 @@ SKILL_DIR = pathlib.Path.home() / ".claude" / "skills" / "director-mode"
 CLAUDE_INSTALL = "https://claude.ai/install.sh"
 # Where updates come from: the editor's GitHub page. A copy made with git clone already knows it;
 # this is for copies that came as a zip. (AVE_UPDATE_FROM overrides it, for testing.)
-UPDATE_FROM = os.environ.get("AVE_UPDATE_FROM") or "https://github.com/markmichal/director-mode.git"
+UPDATE_FROM = os.environ.get("AVE_UPDATE_FROM") or "https://github.com/wonkyforge/director-mode.git"
 
 # Free starter songs, so a first video isn't silent. All are public domain (CC0): free for any use,
 # no credit needed. They come from the Internet Archive when someone sets up, so this folder never

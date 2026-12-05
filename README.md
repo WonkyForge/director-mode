@@ -15,11 +15,13 @@ You're the director and Claude is the editor. Most of the work is talking. The r
 You don't need to know how to code. Your Claude does the setup for you.
 
 ## Set it up
+The easy way: go to [directormode.wonkyforge.com](https://directormode.wonkyforge.com), click **Get it free**, and drop the file it downloads into the Claude app's **Code** tab. Or do it by hand:
+
 1. Open the Claude desktop app and click the **Code** tab.
 2. Start a new session in your home folder (the one with your name).
 3. Paste this and send it:
 
-   > Set up Director Mode from https://github.com/markmichal/director-mode. Put it in a folder called "Director Mode" in my home folder, then follow its SETUP.md.
+   > Set up Director Mode from https://github.com/wonkyforge/director-mode. Put it in a folder called "Director Mode" in my home folder, then follow its SETUP.md.
 
 4. Claude downloads the editor and the free helper programs it needs (about 1.5 GB). It tells you how it's going. You can keep using your Mac. Claude asks before it runs each step on your Mac; click **Allow** (or **Always allow**) when it does.
 5. Claude will ask you to do one thing yourself: sign in to Claude Code once, in the Terminal app. Claude walks you through it. This lets the editor's own **Talk to Claude** button work.
@@ -63,7 +65,7 @@ Tell Claude "update my video editor." It brings in the newest version and keeps 
 ## If something isn't working
 Ask your Claude: "Check Director Mode setup." It runs a check that looks at everything and changes nothing, then fixes what it can and tells you plainly about anything it can't.
 
-Found a bug, or have an idea? [Open an issue on GitHub](https://github.com/markmichal/director-mode/issues) (a free GitHub account is needed). Your Claude can write it up for you.
+Found a bug, or have an idea? [Open an issue on GitHub](https://github.com/wonkyforge/director-mode/issues) (a free GitHub account is needed). Your Claude can write it up for you.
 
 To remove the editor, delete its folder and the **Director Mode** app from Applications. Your projects in Movies > My Video Projects stay unless you delete them too.
 

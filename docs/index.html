@@ -13,148 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;800&family=Caveat:wght@600&display=swap" rel="stylesheet">
-<style>
-:root{
-  --paper:#FBF7EF; --card:#FFFFFF; --line:#E7E0D0; --ink:#14213D; --soft:#5B6478;
-  --gold:#FFD23F; --gold-deep:#B98800; --gold-pale:#FFF4CC; --blue:#1D4ED8; --blue-pale:#EEF3FF;
-  --hand:'Caveat',cursive;
-}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--paper);color:var(--ink);font-family:'Outfit',system-ui,sans-serif;font-size:18px;line-height:1.6}
-a{color:inherit}
-.wrap{max-width:1120px;margin:0 auto;padding:0 28px}
-h1,h2,h3{line-height:1.05;margin:0;font-weight:800;letter-spacing:-.5px}
-h2{font-size:clamp(32px,4.5vw,46px)}
-h3{font-size:22px;font-weight:600;letter-spacing:0}
-p{margin:0}
-.soft{color:var(--soft)}
-.hand{font-family:var(--hand);font-weight:600;color:var(--blue);font-size:28px;line-height:1.1}
-.hl{background:linear-gradient(transparent 58%,var(--gold) 58%,var(--gold) 92%,transparent 92%);padding:0 4px}
-.btn{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600;font-size:17px;padding:13px 22px;border-radius:999px;border:2px solid var(--ink);transition:transform .15s}
-.btn:hover{transform:translateY(-2px)}
-.btn.dark{background:var(--ink);color:#fff}
-.tag{display:inline-block;font-size:14px;font-weight:600;background:var(--gold-pale);color:var(--gold-deep);padding:4px 12px;border-radius:999px}
-
-/* top bar */
-nav{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
-.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;text-decoration:none}
-.logo img{width:34px;height:34px}
-nav .links{display:flex;gap:26px;align-items:center;font-size:16px}
-nav .links a{text-decoration:none;color:var(--soft)}
-nav .links a:hover{color:var(--ink)}
-nav .links .btn{color:#fff;padding:9px 18px;font-size:15px}
-
-/* hero */
-.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:56px;align-items:center;padding:40px 0 90px}
-.hero h1{font-size:clamp(52px,7.5vw,88px);line-height:.98;letter-spacing:-2px}
-.hero .lead{font-size:21px;color:var(--soft);margin-top:22px;max-width:30ch}
-.hero .ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}
-.hero .note{margin-top:18px;font-size:15px;color:var(--soft)}
-.studio{position:relative}
-.studio .hand.top{position:absolute;top:-34px;left:8px;transform:rotate(-3deg)}
-.app{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 30px 60px -30px rgba(20,33,61,.35)}
-.app .bar{display:flex;gap:6px;margin-bottom:14px}
-.app .bar span{width:11px;height:11px;border-radius:50%;background:var(--line)}
-.screen{aspect-ratio:16/9;border-radius:10px;background:var(--ink);color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;position:relative;overflow:hidden}
-.screen small{font-size:12px;letter-spacing:3px;opacity:.7}
-.screen b{font-size:clamp(24px,3vw,34px);font-weight:800;letter-spacing:1px}
-.screen .sun{position:absolute;width:140%;height:60%;bottom:-30%;background:radial-gradient(ellipse at center,#F2A93B 0%,rgba(242,169,59,.0) 65%)}
-.chat{display:flex;flex-direction:column;gap:9px;margin-top:14px}
-.say{font-size:15px;padding:10px 14px;border-radius:16px;max-width:82%;line-height:1.35}
-.say.you{background:var(--blue-pale);color:var(--blue);border-bottom-left-radius:4px}
-.say.ai{background:var(--gold-pale);color:var(--ink);border-bottom-right-radius:4px;align-self:flex-end}
-.timeline{margin-top:14px;position:relative}
-.track{display:flex;gap:4px}
-.track div{height:30px;border-radius:5px}
-.music{height:10px;background:#BFE3C4;border-radius:4px;margin-top:5px}
-.playhead{position:absolute;top:-6px;bottom:-4px;width:2px;background:#E5484D;left:58%}
-.playhead:before{content:"";position:absolute;top:-4px;left:-4px;width:10px;height:10px;border-radius:50%;background:#E5484D}
-.studio .hand.bottom{position:absolute;right:-6px;bottom:-44px;transform:rotate(2deg)}
-
-/* sections */
-section{padding:90px 0}
-.center{text-align:center}
-.center .lead{max-width:40ch;margin:16px auto 0;font-size:20px;color:var(--soft)}
-.band{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:50px}
-.step{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:28px}
-.step .num{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;margin-bottom:18px}
-.step p{margin-top:10px;color:var(--soft);font-size:17px}
-.step .hand{font-size:24px;margin-top:14px}
-
-.ratio{max-width:760px;margin:44px auto 0;text-align:left}
-.ratio .bar{display:flex;height:58px;border-radius:14px;overflow:hidden;gap:4px}
-.ratio .bar div{display:flex;align-items:center;font-weight:800;font-size:20px;padding:0 18px}
-.ratio .ai{flex:95;background:var(--gold);color:var(--ink)}
-.ratio .you{flex:5;min-width:58px;background:var(--blue);color:#fff;justify-content:center;padding:0!important;font-size:16px!important}
-.ratio .keys{display:flex;justify-content:space-between;gap:16px;margin-top:10px;font-size:16px;color:var(--soft)}
-.ratio .keys b{color:var(--ink);font-weight:600}
-.ratio .keys span:last-child{text-align:right}
-.side .pct{display:inline-block;font-size:14px;font-weight:600;padding:3px 11px;border-radius:999px;margin-top:10px}
-.side.you .pct{background:#fff;color:var(--blue)}
-.side.ai .pct{background:#fff;color:var(--gold-deep)}
-.split{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:50px}
-.side{border-radius:22px;padding:36px}
-.side.you{background:var(--blue-pale)}
-.side.ai{background:var(--gold-pale)}
-.side h3{font-size:34px;font-weight:800}
-.side ul{list-style:none;padding:0;margin:20px 0 0;display:flex;flex-direction:column;gap:12px}
-.side li{display:flex;gap:12px;font-size:18px}
-.side li:before{content:"";flex:none;width:9px;height:9px;border-radius:50%;margin-top:10px}
-.side.you li:before{background:var(--blue)}
-.side.ai li:before{background:var(--gold-deep)}
-.side .quote{font-family:var(--hand);font-size:26px;margin-top:22px;line-height:1.15}
-.side.you .quote{color:var(--blue)}
-.side.ai .quote{color:var(--gold-deep)}
-
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:50px}
-.feat{background:#fff;border:1px solid var(--line);border-radius:18px;padding:26px}
-.feat .ic{width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
-.feat .ic svg{width:24px;height:24px}
-.feat p{margin-top:8px;color:var(--soft);font-size:16px}
-
-.get{display:grid;grid-template-columns:1fr 1.1fr;gap:48px;align-items:start;margin-top:10px}
-.need{list-style:none;padding:0;margin:22px 0 0;display:flex;flex-direction:column;gap:14px}
-.need li{display:flex;gap:12px}
-.need li svg{flex:none;width:24px;height:24px;margin-top:3px}
-.prompt{background:var(--ink);color:#fff;border-radius:18px;padding:28px}
-.prompt ol{margin:14px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:8px;color:#D5DBE8}
-.prompt .box{overflow-wrap:anywhere;margin-top:18px;background:#22305A;border-radius:12px;padding:18px;font-size:17px;line-height:1.5}
-.prompt button{margin-top:14px;background:var(--gold);color:var(--ink);font:inherit;font-weight:600;font-size:16px;border:0;border-radius:999px;padding:10px 20px;cursor:pointer}
-.prompt .hand{color:var(--gold);font-size:24px;margin-top:16px}
-
-.together{background:var(--ink);color:#fff;text-align:center;padding:110px 0}
-.together h2{font-size:clamp(40px,6vw,68px);letter-spacing:-1.5px}
-.together .lead{max-width:44ch;margin:20px auto 0;font-size:20px;color:#C9D1E3}
-.together .pair{display:flex;justify-content:center;align-items:center;gap:18px;margin-top:40px;flex-wrap:wrap}
-.together .who{border:1px solid #33416A;border-radius:16px;padding:16px 22px;text-align:left;min-width:220px}
-.together .who small{display:block;font-size:14px;color:#9AA6C2}
-.together .who b{font-size:18px;font-weight:600}
-.together .plus{font-family:var(--hand);font-size:44px;color:var(--gold);line-height:1}
-.together .hand{color:var(--gold);margin-top:30px;font-size:30px}
-footer{padding:50px 0 60px;border-top:1px solid var(--line);font-size:15px;color:var(--soft)}
-footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
-
-@media (max-width:900px){
-  .hero,.get{grid-template-columns:minmax(0,1fr);gap:70px}
-  .steps,.grid{grid-template-columns:1fr 1fr}
-  .split{grid-template-columns:1fr}
-  nav .links a:not(.btn){display:none}
-}
-@media (max-width:600px){
-  body{font-size:17px}
-  .wrap{padding:0 20px}
-  .hero{padding-top:20px}
-  .steps,.grid{grid-template-columns:1fr}
-  section{padding:64px 0}
-  .side{padding:26px}
-  .studio .hand.bottom{right:4px}
-  .together .pair{flex-direction:column;gap:10px}
-  .together .who{width:100%;text-align:center}
-}
-</style>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
 
@@ -164,7 +23,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
     <div class="links">
       <a href="#how">How it works</a>
       <a href="#features">What it does</a>
-      <a class="btn dark" href="#get">Get it free</a>
+      <a class="btn dark" href="get/">Get it free</a>
     </div>
   </nav>
 
@@ -174,7 +33,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
       <h1 style="margin-top:18px">You direct.<br><span class="hl">AI edits.</span></h1>
       <p class="lead">Claude does 95% of the editing. You add the finishing touches, and every call stays yours.</p>
       <div class="ctas">
-        <a class="btn dark" href="#get">Get it free</a>
+        <a class="btn dark" href="get/">Get it free</a>
         <a class="btn" href="#how">See how it works</a>
       </div>
       <p class="note">Runs on your Mac with Claude. Your photos never leave it.</p>
@@ -333,14 +192,13 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
         </ul>
       </div>
       <div class="prompt">
-        <h3 style="font-size:24px">Set it up in one message</h3>
+        <h3 style="font-size:24px">Set it up with one file</h3>
         <ol>
+          <li>Download the setup file.</li>
           <li>Open the Claude desktop app and click the <b style="color:#fff">Code</b> tab.</li>
-          <li>Start a new session in your home folder.</li>
-          <li>Paste this and send it:</li>
+          <li>Drop the file in and press Return.</li>
         </ol>
-        <div class="box" id="setup-text">Set up Director Mode from https://github.com/markmichal/director-mode. Put it in a folder called "Director Mode" in my home folder, then follow its SETUP.md.</div>
-        <button id="copy">Copy this message</button>
+        <a class="dl" href="get/" style="margin-top:22px;font-size:18px;padding:14px 24px">Get it free</a>
         <p class="hand">Claude takes it from there.</p>
       </div>
     </div>
@@ -349,19 +207,10 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 
 <footer>
   <div class="wrap">
-    <span>Director Mode is free and open source (<a href="https://github.com/markmichal/director-mode/blob/main/LICENSE">MIT License</a>). Powered by Claude.</span>
-    <span><a href="https://github.com/markmichal/director-mode">See it on GitHub</a></span>
+    <span>Director Mode is free and open source (<a href="https://github.com/wonkyforge/director-mode/blob/main/LICENSE">MIT License</a>). Powered by Claude.</span>
+    <span><a href="https://github.com/wonkyforge/director-mode">See it on GitHub</a></span>
   </div>
 </footer>
 
-<script>
-document.getElementById('copy').addEventListener('click', function () {
-  var b = this;
-  navigator.clipboard.writeText(document.getElementById('setup-text').textContent).then(function () {
-    b.textContent = 'Copied';
-    setTimeout(function () { b.textContent = 'Copy this message'; }, 1800);
-  });
-});
-</script>
 </body>
 </html>
