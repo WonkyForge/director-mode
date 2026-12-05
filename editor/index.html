@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Director Mode</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&family=Noto+Sans+SC:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Director Mode</div>
+  <button id="projBtn" title="All your projects and videos">📁 My Projects</button>
+  <div class="brand"><span id="projName"></span><span id="projTitle"></span></div>
+  <span class="grow"></span>
+  <span id="status"></span>
+  <button id="setBtn" class="ib" title="Settings and My style">⚙</button>
+  <button id="tourBtn" class="ib" title="Show me around">?</button>
+</header>
+
+<main>
+  <section id="library">
+    <div class="tabs"><button data-tab="videos" class="on">Videos</button><button data-tab="photos">Photos</button><button data-tab="music">Music</button><span class="info" id="libInfo">ⓘ</span></div>
+    <input id="search" type="search" placeholder="Search words said, file names or dates">
+    <div id="libHint" hidden></div><input type="file" id="fileIn" multiple accept="video/*,image/*,audio/*,.heic" hidden>
+    <div id="libGrid"></div>
+  </section>
+
+  <section id="viewerWrap">
+    <div id="viewer">
+      <div id="stage">
+        <div id="layerMain"></div>
+        <div id="layerOver"></div>
+        <div id="layerText" class="ov"></div>
+        <div id="black"></div>
+        <div id="white"></div>
+      </div>
+    </div>
+    <div id="shapeBar" title="The shape of the video. Tall and Square make their own copy; Claude fixes the framing.">
+      <button data-shape="wide"><i class="sh wide"></i>Wide</button>
+      <button data-shape="tall"><i class="sh tall"></i>Tall</button>
+      <button data-shape="square"><i class="sh square"></i>Square</button>
+    </div>
+  </section>
+
+  <section id="inspector"></section>
+</main>
+
+<div id="toolbar">
+  <span id="tbEdit" class="tbgroup">
+    <button id="undoBtn" class="ib" title="Undo (⌘Z)">↶</button>
+    <button id="redoBtn" class="ib" title="Redo (⇧⌘Z)">↷</button>
+    <span class="histwrap"><button id="histBtn" class="ib" title="History: every change you and Claude made">🕘</button><div id="histList" hidden></div></span>
+    <span class="sep"></span>
+    <button id="splitBtn" title="Cut the selected clip in two at the red line (B)">✂ Split</button>
+    <button id="delBtn" title="Delete what's selected (Delete key)">🗑 Delete</button>
+  </span>
+  <span class="sep"></span>
+  <span id="tbPlay" class="tbgroup">
+    <button id="startBtn" class="ib" title="Go to start (Home)">⏮</button>
+    <button id="playBtn" class="ib" title="Play / pause (space)">▶</button>
+    <span id="timecode">0:00.0 / 0:00</span>
+  </span>
+  <span class="grow"></span>
+  <label class="zoomlbl" title="Zoom the timeline in or out">− <input id="zoom" type="range" min="2" max="60" value="10"> +</label>
+  <span class="sep"></span>
+  <button id="saveBtn" title="Keep a dated copy of this version (⌘S)">Save a copy</button>
+  <button id="chatBtn" title="Ask Claude to change the edit (or hold the Option key and talk)">💬 Ask Claude</button>
+  <button id="makeBtn" class="primary" title="Make the finished video file">🎬 Make the video</button>
+</div>
+
+<section id="timelineWrap">
+  <div id="rowLabels">
+    <div class="rl ruler-l"></div>
+    <div class="rl">Words</div>
+    <div class="rl">Over</div>
+    <div class="rl main-l">Main</div>
+    <div class="rl sound-l">Sound</div>
+    <div class="rl">Music</div>
+    <div class="rl">Music 2</div>
+  </div>
+  <div id="timeline">
+    <div id="tlInner">
+      <div id="ruler"></div>
+      <div class="row" id="rowText"></div>
+      <div class="row" id="rowOver"></div>
+      <div class="row" id="rowMain"></div>
+      <div class="row" id="rowSound"></div>
+      <div class="row" id="rowMusic"></div>
+      <div class="row" id="rowMusic2"></div>
+      <div id="playhead"></div>
+      <div id="dropMark"></div>
+      <div id="pins"></div>
+    </div>
+  </div>
+</section>
+
+<div id="motionModal" hidden>
+  <div class="mbox">
+    <div class="mhead">
+      <b id="mTitle">Photo movement</b>
+      <span class="legend"><i class="g"></i> where it starts <i class="r"></i> where it ends</span>
+      <span class="info" data-tip="Drag a box to move it. Drag its corner to make it bigger or smaller. Whatever is inside the green box is what you see first, and the picture slowly moves to the red box.">ⓘ</span>
+      <span class="grow"></span>
+      <button id="mClose" class="primary">Done</button>
+    </div>
+    <div id="mCanvasWrap"><div id="mCanvas"></div><div id="boxStart" class="mrect start"><span>START</span><i></i></div><div id="boxEnd" class="mrect end"><span>END</span><i></i></div></div>
+    <div class="mtools">
+      Quick moves:
+      <button data-m="in">Zoom in</button><button data-m="out">Pull back</button>
+      <button data-m="right">Slide right</button><button data-m="left">Slide left</button>
+      <button data-m="up">Tilt up</button><button data-m="closer">Zoom in, stay still</button><button data-m="still">No movement</button>
+      <span class="sep"></span>
+      <button id="mSwap">Swap start and end</button>
+      <button id="mPlay">▶ Play the move</button>
+    </div>
+  </div>
+</div>
+
+<div id="srcModal" hidden>
+  <div class="mbox">
+    <div class="mhead"><b id="sTitle"></b><span class="info" data-tip="This is the whole video. The bright yellow part is what goes in your edit. Drag the green START and red END handles, or play to a spot and click &quot;Start here&quot; or &quot;End here&quot;. Click anywhere on the bar to jump there. Space plays and pauses.">ⓘ</span><span class="note" id="sWords"></span><span class="grow"></span>
+      <button id="sMotion" title="Zoom in, or slowly move across the picture"><svg class="micon" viewBox="0 0 18 13"><rect x="1" y="1" width="10" height="7" rx="1"/><rect x="7" y="5" width="10" height="7" rx="1"/></svg> Move the picture</button>
+      <button id="sCancel">Cancel</button><button id="sUse" class="primary">Use this part</button></div>
+    <div id="sStage"><video id="sVid" playsinline preload="auto"></video></div>
+    <div id="sBar"><canvas id="sWave" data-color="rgba(120,215,255,.75)"></canvas><div id="sSel"></div><div id="sHead"></div><div id="sIn" class="sm in"><span>START</span></div><div id="sOut" class="sm out"><span>END</span></div></div>
+    <div class="mtools"><button id="sPlay">▶ Play</button><button id="sPlaySel">▶ Play just my part</button>
+      <span class="sep"></span><button id="sSetIn">Start here (I)</button><button id="sSetOut">End here (O)</button>
+      <span class="grow"></span><span id="sTime"></span></div>
+  </div>
+</div>
+
+<div id="chatBox" hidden>
+  <div class="chead"><b>Ask Claude</b><span class="info" data-tip="Hold the Option key and talk, let go to send. (Or click Ask Claude, talk, and click Send.) Claude sees what you have selected and where the red line is. While you talk or type, click spots on the timeline to point: a 📍 tag goes in your message right there. The rest of the time, clicks just move the red line and Space plays. Most answers take a few seconds; bigger changes take longer. Undo takes back Claude&#x27;s change.">ⓘ</span><span class="grow"></span><button id="chatClose" class="mini">✕</button></div>
+  <div id="chatLog"></div>
+  <div class="cin"><textarea id="chatIn" rows="3" placeholder="Like: tighten up the beach clips, or swap the song"></textarea>
+    <div class="cbtns"><button id="chatMic" title="Click, talk, click again">🎤 Talk</button><button id="chatSend" class="primary">Send</button></div></div>
+</div>
+<div id="projModal" hidden>
+  <div class="phead">
+    <button id="pBack" class="pnav" hidden>‹ My Projects</button>
+    <h1 id="pTitle">My Projects</h1>
+    <span class="grow"></span>
+    <button id="pClose" class="pnav" title="Back to editing">✕</button>
+  </div>
+  <div id="pGrid"></div>
+  <div class="pfoot" id="pFoot"></div>
+</div>
+<div id="readyCover" hidden><div><b id="rTitle">Getting this project ready to edit.</b><span>This takes about 10 minutes. You can leave this page open and come back.</span><small id="rProg"></small></div></div>
+<div id="tour" hidden><div id="tourHole"></div><div id="tourBubble"><b id="tourT"></b><p id="tourP"></p>
+  <div class="tbtns"><span class="tcount" id="tourN"></span><button id="tourSkip" class="link">Skip</button><button id="tourBack">Back</button><button id="tourNext" class="primary">Next</button></div></div></div>
+<div id="busyCover" hidden><div>Claude is working on your video…<small>You can watch, but changes are paused until Claude is done.</small></div></div>
+
+<script src="titles.js"></script>
+<script src="app.js"></script>
+</body></html>

@@ -1,0 +1,21 @@
+# Nobody's photos, videos, chats or private files ever go in save points or online.
+media/
+work/
+output/
+incoming/
+transcripts/
+chats/
+edits/history/
+edits/video*.json
+edits/__pycache__/
+*.mov
+*.mp4
+*.zip
+.DS_Store
+.env
+.claude/settings.local.json
+settings.json
+music/
+.tools/
+my-style.txt
+NOTES.md

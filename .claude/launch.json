@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {"name": "director-mode", "runtimeExecutable": "python3", "runtimeArgs": ["editor/server.py"], "port": 4849}
+  ]
+}

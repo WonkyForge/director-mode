@@ -1,0 +1,904 @@
+"""Tiny local server for the Director Mode page. Only listens on this Mac (127.0.0.1).
+
+Run:  python3 editor/server.py      then open http://localhost:4849
+Your projects live in My Video Projects (see edits/paths.py). The page edits one project at a time.
+"""
+import hashlib, json, os, re, sys, pathlib, subprocess, tempfile, shutil, datetime, threading
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs, unquote
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent  # the editor app
+EDITOR = ROOT / "editor"
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css",
+         ".json": "application/json", ".mp4": "video/mp4", ".jpg": "image/jpeg", ".png": "image/png", ".wav": "audio/wav", ".svg": "image/svg+xml", ".otf": "font/otf"}
+lock = threading.Lock()
+sys.path.insert(0, str(ROOT / "edits"))
+import settings as S  # your name and music folder (settings.json)
+import paths, archive, tools, space
+import build as B
+PORT = S.PORT  # 4849, or AVE_PORT for tests
+
+PROJ = MEDIA = WORK = EDITS = KEEP = MED = None
+
+
+def use(p):
+    """Open a project: everything below reads and writes inside its folder."""
+    global PROJ, MEDIA, WORK, EDITS, KEEP, MED
+    PROJ, MEDIA, WORK, EDITS, KEEP = p, p.media, p.work, p.videos, p.keep
+    MED = WORK / "photo_med"
+    p.make()
+    MED.mkdir(parents=True, exist_ok=True)
+    if not p.video_names():
+        paths.new_video(p, "My first video")
+    B.PROJ, B.MEDIA, B.WORK, B.OUT = p, p.media, p.work, p.out  # the music helper in build.py
+    paths.set_current(p)
+
+
+use(paths.current())
+GETTING_READY = {}  # project folder -> {"state": "running"|"done"|"failed", "started": time}
+
+
+WAVE_RATE = 50  # wave points per second
+
+
+def sound_wave(src):
+    """Loudness of a video's sound, WAVE_RATE points a second (0-255), from its small preview copy. Cached in work/waves."""
+    stem = pathlib.Path(src).stem
+    prev = safe(WORK / "preview", stem + ".mp4")
+    out = WORK / "waves" / (stem + ".json")
+    if out.exists() and out.stat().st_mtime >= prev.stat().st_mtime:
+        return json.loads(out.read_text())
+    sr = 8000
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(prev), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                         capture_output=True).stdout
+    import array
+    a = array.array("h"); a.frombytes(raw[: len(raw) // 2 * 2])
+    n = sr // WAVE_RATE
+    peaks = [max(map(abs, a[i:i + n]), default=0) for i in range(0, len(a), n)]
+    top = max(peaks, default=0) or 1
+    data = {"rate": WAVE_RATE, "peaks": [min(255, round(255 * (x / top) ** 0.6)) for x in peaks]}
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps(data))
+    return data
+
+
+def song_wave(name):
+    """Sound wave of a song (same shape as sound_wave) plus its length in seconds. Cached in work/waves."""
+    src = paths.find_song(PROJ, name)
+    if not src:
+        raise ValueError("song not found")
+    out = WORK / "waves" / ("song_" + hashlib.md5(name.encode()).hexdigest()[:12] + ".json")
+    if out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
+        return json.loads(out.read_text())
+    sr = 8000
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(src), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                         capture_output=True).stdout
+    import array
+    a = array.array("h"); a.frombytes(raw[: len(raw) // 2 * 2])
+    n = sr // WAVE_RATE
+    peaks = [max(map(abs, a[i:i + n]), default=0) for i in range(0, len(a), n)]
+    top = max(peaks, default=0) or 1
+    data = {"rate": WAVE_RATE, "peaks": [min(255, round(255 * (x / top) ** 0.6)) for x in peaks], "dur": len(a) / sr}
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps(data))
+    return data
+
+
+def safe(base, name):
+    p = (base / name).resolve()
+    if base.resolve() not in p.parents and p != base.resolve():
+        raise ValueError("bad path")
+    return p
+
+
+def photo_med(name):
+    """1600 px upright JPG of a photo (made the first time it's asked for)."""
+    out = MED / (name + ".jpg")
+    if not out.exists():
+        src = safe(MEDIA, name)
+        with lock, tempfile.TemporaryDirectory() as d:
+            subprocess.run(["qlmanage", "-t", "-s", "1600", "-o", d, str(src)], capture_output=True)
+            png = pathlib.Path(d) / (name + ".png")
+            if png.exists():
+                subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "85", str(png), "--out", str(out)],
+                               capture_output=True)
+    return out
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send_file(self, path):
+        if not path.exists():
+            return self.send_error(404)
+        size = path.stat().st_size
+        ctype = TYPES.get(path.suffix.lower(), "application/octet-stream")
+        rng = self.headers.get("Range")
+        start, end = 0, size - 1
+        if rng:
+            m = re.match(r"bytes=(\d*)-(\d*)", rng)
+            if m:
+                if m.group(1):
+                    start = int(m.group(1))
+                    end = int(m.group(2)) if m.group(2) else size - 1
+                else:
+                    start = size - int(m.group(2))
+            end = min(end, size - 1)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Cache-Control", "no-cache" if path.suffix in (".html", ".js", ".css", ".json") else "max-age=3600")
+        self.end_headers()
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def send_json(self, obj, code=200):
+        b = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        p = unquote(u.path)
+        try:
+            if p in ("/", "/index.html"):
+                return self.send_file(EDITOR / "index.html")
+            if p in ("/app.js", "/style.css", "/favicon.svg", "/titles.js", "/cover-blank.svg"):
+                return self.send_file(EDITOR / p[1:])
+            if p.startswith("/fonts/") and "/" not in p[7:] and p.endswith(".otf"):
+                return self.send_file(EDITOR / "fonts" / p[7:])
+            if p.startswith("/media/preview/"):
+                return self.send_file(safe(WORK / "preview", p[len("/media/preview/"):]))
+            if p.startswith("/media/thumb/"):
+                return self.send_file(safe(WORK / "thumbs", p[len("/media/thumb/"):]))
+            if p.startswith("/media/photo/"):
+                return self.send_file(photo_med(p[len("/media/photo/"):-4]))
+            if p.startswith("/media/music/"):
+                return self.send_file(safe(WORK / "music", p[len("/media/music/"):]))
+            if p == "/api/library":
+                return self.send_file(WORK / "library.json")
+            if p == "/api/wave":  # sound wave of a video, so you can see where the talking and the quiet are
+                if q.get("song"):  # ...or of a song in the music folder (for the music pieces on the timeline)
+                    return self.send_json(song_wave(q["song"][0]))
+                return self.send_json(sound_wave(q.get("src", [""])[0]))
+            if p == "/api/live":  # which photos have a Live Photo clip
+                f = WORK / "live.json"
+                return self.send_file(f) if f.exists() else self.send_json({})
+            if p == "/api/project":
+                name = q.get("name", ["video1"])[0]
+                f = safe(EDITS, name + ".json")
+                if not f.exists():
+                    return self.send_error(404)
+                ver = str(f.stat().st_mtime_ns)
+                try:
+                    proj = json.loads(f.read_text())
+                except json.JSONDecodeError:  # caught it halfway through being written; the editor asks again
+                    return self.send_json({"busy": True}, 503)
+                return self.send_json({"version": ver, "project": proj})
+            if p == "/api/autocolor":  # "Auto fix" button: gentle color settings from a few frames
+                return self.send_json(auto_color(q.get("src", [""])[0], float(q.get("a", ["0"])[0]), float(q.get("b", ["0"])[0])))
+            if p == "/api/version":  # the editor asks this every second to see if anyone else changed the file
+                f = safe(EDITS, q.get("name", ["video1"])[0] + ".json")
+                return self.send_json({"version": str(f.stat().st_mtime_ns) if f.exists() else "", "project": PROJ.name})
+            if p == "/api/projects":  # the videos in the open project
+                return self.send_json(PROJ.video_names())
+            if p == "/api/cover":  # a small picture for a video (or a whole project) in My Projects
+                return self.send_file(cover(q.get("folder", [""])[0], q.get("video", [""])[0]) or (EDITOR / "cover-blank.svg"))
+            if p == "/api/myprojects":  # every project in My Video Projects
+                return self.send_json(my_projects())
+            if p == "/api/space":  # how much room the projects take, and how much "Free up space" would clear
+                return self.send_json(space.report())
+            if p == "/api/archive-plan":  # what "Done with this project" would keep and clear
+                return self.send_json(archive.plan(PROJ))
+            if p == "/api/ready":  # is the open project ready to edit? (an archived one is rebuilt first)
+                return self.send_json(ready_status())
+            if p.startswith("/media/lib/"):
+                return self.send_file(paths.find_song(PROJ, p[len("/media/lib/"):]) or (WORK / "missing"))
+            if p == "/api/music":
+                import build as B
+                song = q.get("song", ["Road Trip Summer"])[0]
+                length = max(10, int(float(q.get("len", ["600"])[0])) + 5)
+                fname = "".join(c for c in song if c.isalnum()) + f"_{length}.wav"
+                out = WORK / "music" / fname
+                if not out.exists():
+                    with lock:
+                        B.music(length, out, song)
+                return self.send_json({"url": "/media/music/" + fname, "songs": list(B.SONGS)})
+            if p == "/api/settings":  # Settings (the gear): what's set now
+                return self.send_json({"your_name": S.NAME, "music_folder": str(S.MUSIC),
+                                       "copy_to_downloads": bool(S.S.get("copy_to_downloads", True)), "my_style": S.my_style()})
+            if p == "/api/render":
+                return self.send_json(render_status(q.get("name", ["video1"])[0]))
+            if p == "/api/smaller":
+                return self.send_json(SMALLER.get((str(PROJ.root), q.get("name", ["video1"])[0]), {}))
+            if p == "/api/chat":
+                f = KEEP / f"chat_{q.get('name', ['video1'])[0]}.json"
+                return self.send_json(json.loads(f.read_text()).get("log", []) if f.exists() else [])
+            if p == "/api/songs":
+                import build as B
+                import os
+                lib = S.MUSIC  # your music folder (settings.json)
+                files = []
+                for lib in (S.MUSIC, PROJ.songs):  # plus songs kept inside an archived project
+                    for d, _, names in os.walk(lib, followlinks=True):
+                        for n in names:
+                            if pathlib.Path(n).suffix.lower() in (".mp3", ".m4a", ".wav", ".aif", ".aiff") and "preview" not in n.lower():
+                                files.append(str((pathlib.Path(d) / n).relative_to(lib)))
+                files = sorted(set(files))
+                return self.send_json({"library": files, "loops": list(B.SONGS)})
+        except (ValueError, SystemExit) as e:
+            return self.send_error(400, str(e))
+        self.send_error(404)
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        if u.path == "/api/upload":
+            return self.upload(q)
+        if u.path == "/api/playlog":  # the preview's playback recorder (finding hitches in the Mac app)
+            n = int(self.headers.get("Content-Length") or 0)
+            out = pathlib.Path.home() / "Library/Logs/director-mode-playback.json"
+            out.write_bytes(self.rfile.read(n))
+            return self.send_json({"ok": True})
+        if u.path == "/api/open-project":  # switch to another project
+            folder = q.get("folder", [""])[0]
+            match = [x for x in paths.all_projects() if x.name == folder]
+            if not match:
+                return self.send_error(404)
+            if any(r["proc"].poll() is None for r in RENDERS.values()):
+                return self.send_json({"ok": False, "error": "A video is still being made. Try again when it's done."}, 409)
+            with lock:
+                use(match[0])
+            if PROJ.status == "archived":
+                start_ready()
+            return self.send_json({"ok": True, "status": PROJ.status})
+        if u.path == "/api/new-project":
+            title = q.get("title", [""])[0].strip()
+            if not title:
+                return self.send_error(400)
+            with lock:
+                use(paths.new_project(title))
+            return self.send_json({"ok": True, "folder": PROJ.name})
+        if u.path == "/api/new-video":
+            with lock:
+                name = paths.new_video(PROJ, q.get("title", ["My new video"])[0] or "My new video")
+            return self.send_json({"ok": True, "name": name})
+        if u.path == "/api/shape-copy":  # Wide / Tall / Square buttons: open (or make) that shape's copy
+            shape, name = q.get("shape", [""])[0], q.get("name", [""])[0]
+            if shape not in paths.SHAPE_NAMES or not re.fullmatch(r"[\w-]+", name) or not (EDITS / f"{name}.json").exists():
+                return self.send_error(400)
+            with lock:
+                new, made = paths.shape_copy(PROJ, name, shape)
+            return self.send_json({"name": new, "made": made})
+        if u.path == "/api/chat-warm":
+            name = q.get("name", [""])[0]
+            if re.fullmatch(r"[\w-]+", name):
+                threading.Thread(target=chat_with_claude, args=(name, "", "", True), daemon=True).start()
+            return self.send_json({"ok": True})
+        if u.path == "/api/link-info":  # an example video's title, so Claude and the steps can name it
+            return self.send_json(link_info(q.get("url", [""])[0]))
+        if u.path == "/api/settings":  # Settings (the gear): save
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            S.save({k: body[k] for k in ("your_name", "music_folder", "copy_to_downloads", "my_style") if k in body})
+            return self.send_json({"ok": True})
+        if u.path == "/api/pick-folder":  # Choose folder, in a web browser: the Mac's own folder picker
+            r = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Choose the folder with your photos and videos")'],
+                               capture_output=True, text=True)
+            return self.send_json({"path": r.stdout.strip().rstrip("/") if r.returncode == 0 else ""})
+        if u.path == "/api/show-project":  # open the project's folder in Finder
+            subprocess.run(["open", str(PROJ.root)])
+            return self.send_json({"ok": True})
+        if u.path == "/api/free-space":  # "Free up space": clear render leftovers in every project
+            busy = {k[0] for k, r in RENDERS.items() if r["proc"].poll() is None}
+            busy |= {k for k, r in GETTING_READY.items() if r.get("state") == "running"}
+            busy |= {k[0] for k, r in SMALLER.items() if r.get("state") == "running"}
+            freed = space.free(skip=busy)
+            measure()
+            return self.send_json({"ok": True, "freed": freed, "skipped": len(busy)})
+        if u.path == "/api/archive":  # "Done with this project"
+            if any(r["proc"].poll() is None for r in RENDERS.values()):
+                return self.send_json({"ok": False, "error": "A video is still being made. Try again when it's done."}, 409)
+            with lock:
+                try:
+                    res = archive.archive(PROJ)
+                except SystemExit as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
+            return self.send_json(res)
+        if u.path == "/api/state":  # what you have selected and where the red line is, so Claude anywhere can see it
+            name = q.get("name", ["video1"])[0]
+            if not re.fullmatch(r"[\w-]+", name):
+                return self.send_error(400)
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
+            data["updated"] = datetime.datetime.now().isoformat(timespec="seconds")
+            WORK.mkdir(parents=True, exist_ok=True)
+            tmp = WORK / f".state_{name}.tmp"
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+            tmp.replace(WORK / f"state_{name}.json")
+            return self.send_json({"ok": True})
+        if u.path == "/api/transcribe":  # you talk to Claude: speech to words, all on this Mac
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            return self.send_json(transcribe(data) if data else {"text": "", "words": []})
+        name = q.get("name", ["video1"])[0]
+        if u.path in ("/api/render", "/api/open", "/api/chat", "/api/smaller") and not re.fullmatch(r"[\w-]+", name):
+            return self.send_error(400)
+        if u.path == "/api/render":
+            return self.send_json(start_render(name, q.get("size", ["full"])[0]))
+        if u.path == "/api/open":  # show the finished video in QuickTime (or in Finder, with show=1)
+            out = PROJ.finished_file(name)
+            which = {"small": " (small)", "text": " (for texting)"}.get(q.get("which", [""])[0])
+            if out and which:
+                out = out.with_name(out.stem + which + ".mp4")
+            ok = bool(out and out.exists())
+            if ok:
+                subprocess.run(["open", "-R", str(out)] if q.get("show") else ["open", str(out)])
+            return self.send_json({"ok": ok, "file": out.name if ok else "", "mb": round(out.stat().st_size / 1e6, 1) if ok else 0})
+        if u.path == "/api/smaller":  # make a smaller copy: size=small or size=text
+            size = q.get("size", ["small"])[0]
+            st = SMALLER.get((str(PROJ.root), name), {})
+            if size in ("small", "text") and st.get("state") != "running":
+                SMALLER[(str(PROJ.root), name)] = {"state": "running", "size": size}
+                threading.Thread(target=make_smaller, args=(name, size), daemon=True).start()
+            return self.send_json(SMALLER.get((str(PROJ.root), name), {}))
+        if u.path == "/api/chat":
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
+            return self.send_json(chat_with_claude(name, body.get("message", ""), body.get("context", "")))
+        if u.path != "/api/project":
+            return self.send_error(404)
+        name = q.get("name", ["video1"])[0]
+        if not re.fullmatch(r"[\w-]+", name):
+            return self.send_error(400)
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        f = EDITS / f"{name}.json"
+        base = q.get("base", [""])[0]
+        with lock:
+            # Refuse to save over a newer file (e.g. Claude changed it, or another tab saved first).
+            if f.exists() and base != str(f.stat().st_mtime_ns):
+                return self.send_json({"ok": False, "stale": True}, 409)
+            text = json.dumps(data, ensure_ascii=False, indent=1)
+            f.write_text(text)
+        if q.get("keep", ["0"])[0] == "1":  # a "Save" click also keeps a dated copy
+            hist = KEEP / "history"
+            hist.mkdir(exist_ok=True)
+            stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+            (hist / f"{name}_{stamp}.json").write_text(text)
+        self.send_json({"ok": True, "version": str(f.stat().st_mtime_ns)})
+
+
+def upload_into_media(self, q):
+    """You drop your own video or photo into the editor: it's added to media/
+    (originals are never changed), then the library is brought up to date."""
+    name = pathlib.Path(unquote(q.get("name", [""])[0])).name
+    ext = pathlib.Path(name).suffix.lower()
+    song = ext in (".mp3", ".m4a", ".wav", ".aif", ".aiff")
+    if not name or not song and ext not in (".mov", ".mp4", ".m4v", ".heic", ".jpg", ".jpeg", ".png"):
+        return self.send_json({"ok": False, "error": "Only videos (.mov .mp4), photos (.heic .jpg .png) and songs (.mp3 .m4a .wav) can be added."}, 400)
+    home = S.MUSIC if song else MEDIA  # songs go in your music folder, so every project can use them
+    dest = home / name
+    n = 1
+    while dest.exists():
+        dest = home / f"{pathlib.Path(name).stem} (added {n}){pathlib.Path(name).suffix}"
+        n += 1
+    left = int(self.headers["Content-Length"])
+    with open(dest, "wb") as f:
+        while left > 0:
+            chunk = self.rfile.read(min(1 << 20, left))
+            if not chunk:
+                break
+            f.write(chunk)
+            left -= len(chunk)
+    if song:
+        return self.send_json({"ok": True, "name": dest.name, "song": True})
+    added = KEEP / "added.json"  # list of what you added yourself
+    lst = json.loads(added.read_text()) if added.exists() else []
+    lst.append({"name": dest.name, "when": datetime.datetime.now().isoformat(timespec="seconds")})
+    added.write_text(json.dumps(lst, indent=1))
+    with lock:  # make its preview and thumbnail, and add it to the library
+        subprocess.run([sys.executable, str(EDITOR / "prepare.py")], cwd=ROOT,
+                       env={**os.environ, "AVE_PROJECT": str(PROJ.root)}, capture_output=True)
+    return self.send_json({"ok": True, "name": dest.name})
+
+
+H.upload = upload_into_media
+
+def transcribe(data):
+    ff = tools.ffmpeg()
+    wc = tools.whisper()
+    model = tools.whisper_model()
+    with tempfile.TemporaryDirectory() as d:
+        src, wav = pathlib.Path(d) / "talk.webm", pathlib.Path(d) / "talk.wav"
+        src.write_bytes(data)
+        subprocess.run([ff, "-v", "error", "-y", "-i", str(src), "-ar", "16000", "-ac", "1", str(wav)], capture_output=True)
+        if not wav.exists():
+            return {"text": "", "words": []}
+        # one piece per word, with when it was said, so clicks made while talking land next to the right word
+        out = pathlib.Path(d) / "talk"
+        subprocess.run([wc, "-m", str(model), "-f", str(wav), "-ml", "1", "-sow", "-oj", "-of", str(out), "-np"], capture_output=True, text=True)
+        try:
+            pieces = json.loads((out.with_suffix(".json")).read_text(errors="replace")).get("transcription", [])
+        except (OSError, ValueError):
+            pieces = []
+        words, depth = [], 0
+        for p in pieces:
+            w = p.get("text", "").strip()
+            if not w:
+                continue
+            # whisper writes sounds as (beep), [music], (wind howling): those aren't words, so drop them
+            opens, closes = sum(w.count(c) for c in "([*"), sum(w.count(c) for c in ")]*")
+            skip = depth > 0 or opens > 0
+            depth = max(0, depth + opens - closes) if "*" not in w else (0 if depth else 1)
+            if skip or w.lower().strip(" .") in ("blank_audio", "silence"):
+                continue
+            words.append({"w": w, "s": p.get("offsets", {}).get("from", 0)})
+        return {"text": " ".join(x["w"] for x in words), "words": words}
+
+
+# ---------- "Auto fix" color ----------
+def auto_color(src, a, b):
+    """Look at a few small frames and suggest Brightness, Contrast, Warmth and Color (each -1 to 1).
+    Gentle on purpose: it should fix a dim or gray clip, not change the mood of a sunset."""
+    ff = tools.ffmpeg()
+    name = pathlib.Path(src).name
+    frames = []
+    if pathlib.Path(name).suffix.lower() in (".heic", ".jpg", ".jpeg", ".png"):
+        jobs = [["-i", str(photo_med(name))]]
+    else:
+        vid = safe(WORK / "preview", pathlib.Path(name).stem + ".mp4")
+        b = b if b > a else a + 1
+        jobs = [["-ss", f"{a + (b - a) * f:.2f}", "-i", str(vid)] for f in (0.2, 0.5, 0.8)]
+    for j in jobs:
+        r = subprocess.run([ff, "-v", "error", *j, "-frames:v", "1", "-vf", "scale=64:36,format=rgb24", "-f", "rawvideo", "-"],
+                           capture_output=True)
+        if len(r.stdout) == 64 * 36 * 3:
+            frames.append(r.stdout)
+    if not frames:
+        return {"ok": False}
+    ys, R, G, Bl, sat = [], 0, 0, 0, 0
+    for raw in frames:
+        for i in range(0, len(raw), 3):
+            r_, g_, b_ = raw[i], raw[i + 1], raw[i + 2]
+            ys.append(0.299 * r_ + 0.587 * g_ + 0.114 * b_)
+            R += r_; G += g_; Bl += b_; sat += max(r_, g_, b_) - min(r_, g_, b_)
+    n = len(ys); ys.sort()
+    mean, lo, hi = sum(ys) / n, ys[int(n * 0.02)], ys[int(n * 0.98)]
+    cl = lambda v, x, y: round(max(x, min(y, v)), 2)
+    bright = cl((118 - mean) / 30.6 * 0.6, -0.5, 0.6) if abs(118 - mean) > 15 else 0
+    rng = max(1, hi - lo)
+    contrast = cl((200 / rng - 1) / 0.35 * 0.4, 0, 0.4) if rng < 170 else 0
+    warm = cl((Bl - R) / n / 255 * 3, -0.15, 0.4)  # warm lamplight is usually the mood; only fix strong blue
+    warm = warm if abs(warm) >= 0.05 else 0
+    color = 0.25 if sat / n / 255 < 0.12 else 0
+    return {"ok": True, "color": {"b": bright, "c": contrast, "w": warm, "s": color}}
+
+
+# ---------- "Make the video" button ----------
+RENDERS = {}
+SMALLER = {}  # smaller copies being made: (project, video) -> status
+
+
+def make_smaller(name, size):
+    """A smaller copy of the finished video: "small" to email or share, "text" to send in a text.
+    Small: 720 on the short side, good quality. For texting: 480 on the short side, aiming for about 15 MB."""
+    key = (str(PROJ.root), name)
+    full = PROJ.finished_file(name)
+    if not (full and full.exists()):
+        SMALLER[key] = {"state": "failed", "size": size, "detail": "Make the video first."}
+        return
+    SMALLER[key] = {"state": "running", "size": size}
+    side = 720 if size == "small" else 480
+    out = full.with_name(f"{full.stem} ({'small' if size == 'small' else 'for texting'}).mp4")
+    scale = f"scale='if(gt(iw,ih),-2,{side})':'if(gt(iw,ih),{side},-2)'"
+    if size == "small":
+        rate = ["-crf", "24", "-preset", "medium", "-b:a", "128k"]
+    else:
+        try:
+            dur = float(subprocess.run([tools.find("ffprobe") or "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                        "-of", "csv=p=0", str(full)], capture_output=True, text=True).stdout.strip())
+        except ValueError:
+            dur = 60.0
+        kbps = int(max(250, min(1500, 15 * 8 * 1000 / max(dur, 1) - 96)))  # 15 MB spread over the whole video
+        rate = ["-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.4)}k", "-bufsize", f"{kbps * 2}k", "-preset", "medium", "-b:a", "96k"]
+    tmp = out.with_name(out.stem + ".part.mp4")
+    r = subprocess.run([str(tools.ffmpeg()), "-v", "error", "-y", "-i", str(full), "-vf", scale, "-c:v", "libx264",
+                        "-pix_fmt", "yuv420p", *rate, "-c:a", "aac", "-movflags", "+faststart", str(tmp)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        SMALLER[key] = {"state": "failed", "size": size, "detail": r.stderr.strip()[-400:]}
+        return
+    stamp = f"{datetime.date.today().isoformat()} {datetime.datetime.now():%H%M%S}"
+    if out.exists():  # the last one goes to the Trash, in case it was wanted
+        shutil.move(str(out), str(pathlib.Path.home() / ".Trash" / f"{out.stem} (old, replaced {stamp}).mp4"))
+    tmp.rename(out)
+    if S.S.get("copy_to_downloads", True):  # like the full video, a copy lands in Downloads too
+        dl = pathlib.Path.home() / "Downloads" / out.name
+        dl.parent.mkdir(exist_ok=True)
+        if dl.exists():
+            shutil.move(str(dl), str(pathlib.Path.home() / ".Trash" / f"{dl.stem} (old, replaced {stamp}).mp4"))
+        shutil.copy2(out, dl)
+    SMALLER[key] = {"state": "done", "size": size, "file": out.name, "mb": round(out.stat().st_size / 1e6, 1)}
+
+
+def start_render(name, size="full"):
+    """Make the video. The full-size one always goes in Finished (it's the master copy). The size picked
+    first ("full", "small" or "text") is the one that lands in Downloads; a smaller one is made right after."""
+    key = (str(PROJ.root), name)  # the same video name can be in two projects
+    r = RENDERS.get(key)
+    if r and r["proc"].poll() is None:
+        return render_status(name)
+    size = size if size in ("small", "text") else "full"
+    SMALLER.pop(key, None)
+    log = WORK / f"render_{name}.log"
+    py = tools.render_python()
+    env = {**os.environ, "AVE_PROJECT": str(PROJ.root), **({"AVE_NO_DOWNLOAD": "1"} if size != "full" else {})}
+    proc = subprocess.Popen([str(py), str(ROOT / "edits" / "render.py"), name], cwd=ROOT, env=env,
+                            stdout=open(log, "w"), stderr=subprocess.STDOUT)
+    RENDERS[key] = {"proc": proc, "log": log, "started": datetime.datetime.now(), "size": size}
+    return render_status(name)
+
+
+def render_status(name):
+    r = RENDERS.get((str(PROJ.root), name))
+    if not r:
+        return {"state": "idle"}
+    lines = [l for l in r["log"].read_text(errors="ignore").splitlines() if l.strip()] if r["log"].exists() else []
+    m = [re.match(r"\s*(\d+)/(\d+)", l) for l in lines]
+    m = [x for x in m if x]
+    pct = int(int(m[-1].group(1)) / int(m[-1].group(2)) * 90) if m else 0
+    code = r["proc"].poll()
+    if code is None:
+        return {"state": "running", "pct": pct, "secs": (datetime.datetime.now() - r["started"]).seconds}
+    done = any(l.startswith("DONE") for l in lines)
+    size = r.get("size", "full")
+    if not (done and code == 0):
+        return {"state": "failed", "pct": 100, "size": size, "detail": "\n".join(lines[-4:])[-600:]}
+    if size != "full":  # now make the size they picked from the full one
+        key = (str(PROJ.root), name)
+        if not r.get("chained"):
+            r["chained"] = True
+            SMALLER[key] = {"state": "running", "size": size}
+            threading.Thread(target=make_smaller, args=(name, size), daemon=True).start()
+        st = SMALLER.get(key, {})
+        if st.get("state") == "running":
+            return {"state": "running", "pct": 95, "size": size, "secs": (datetime.datetime.now() - r["started"]).seconds}
+        if st.get("state") == "failed":
+            return {"state": "failed", "pct": 100, "size": size, "detail": st.get("detail", "")}
+        return {"state": "done", "pct": 100, "size": size, "file": st.get("file"), "mb": st.get("mb")}
+    full = PROJ.finished_file(name)
+    mb = round(full.stat().st_size / 1e6, 1) if full and full.exists() else None
+    return {"state": "done", "pct": 100, "size": size, "file": full.name if full else "", "mb": mb}
+
+
+# ---------- chat with Claude inside the editor ----------
+CLAUDE = tools.claude()
+SYSTEM = """You are Claude, co-editing a video with {who} inside Director Mode (a page on their computer). They edit by hand, you edit by changing the project file, and you both see the same edit.
+Don't assume they know code. Answer in a few short, plain sentences with everyday words.
+The project folder is {proj} (your working folder). The editor app's code and notes are in {app}.
+The edit lives in Videos/{name}.json (described in the app's README.md and AGENTS.md: items are clips or photos in order, with in/out
+or dur, texts, overlays, motion boxes, fades, transitions, volume, music, song, song_vol, live). To change the edit, edit that
+file directly: keep it valid JSON, keep existing ids, give new items a new unique id, times are seconds.
+The editor shows your changes the moment the file changes, and they can press Undo.
+📍 tags in their message mark spots they clicked on the timeline while talking or typing, right where they said "here" or "this one". Each tag says which piece (clip 4 = the 4th piece on the main row) and the time in the video; the part in [brackets] gives the item id and file. Trust the tags over your own guess.
+.helper/state_{name}.json says what they have selected and where the red line is ("this clip", "here"), plus their recent changes. Helpful files: .project/transcripts/<video>.srt (what people
+say), .helper/library.json (every video and photo with dates and first words), .helper/live.json (photos that have Live clips).
+To look at a moment, you may grab one frame with ffmpeg from Originals/<file> into .helper/ and Read it.
+To look through lots of photos and videos at once (to pick the best ones), run exactly this, on its own (no cd, no pipes,
+nothing before or after it, or the Mac blocks it): python3 "{app}/edits/look.py" all  (or photos, or videos; add --start 121
+for the next ones, --count 60 for fewer). It makes numbered picture sheets in date order, 30 per sheet, and lists which file
+is which. Read the sheets. Don't write your own scripts for this: they get blocked. Other commands, pipes and scripts you
+write are blocked too, so stick to Read, Glob, Grep, ffmpeg, ffprobe, and the editor's own commands.
+Never change or delete files in Originals/. Don't make the finished video (they have a Make the video button).
+Read the video's "brief" in its file before every change; add lasting requests to it.
+How to start a new video (interview, bring in a folder of photos and videos with edits/start.py, build the first draft) and the full
+file format are in {app}/GUIDE.md: read it when starting a video or when unsure.
+End by saying what you changed, or that you changed nothing."""
+
+
+def link_info(url):
+    """Title and channel of a video link (YouTube and Vimeo through their public oEmbed; other pages: the <title>)."""
+    import urllib.request, urllib.parse, html as H
+    if not re.match(r"https?://", url or ""):
+        return {"title": "", "author": ""}
+    host = urlparse(url).netloc.lower()
+    try:
+        if any(h in host for h in ("youtube.com", "youtu.be", "vimeo.com")):
+            api = ("https://vimeo.com/api/oembed.json?url=" if "vimeo" in host else "https://www.youtube.com/oembed?format=json&url=")
+            with urllib.request.urlopen(api + urllib.parse.quote(url, safe=""), timeout=6) as r:
+                d = json.loads(r.read())
+            return {"title": d.get("title", ""), "author": d.get("author_name", "")}
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            page = r.read(300000).decode("utf-8", "ignore")
+        m = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
+        return {"title": H.unescape(m.group(1)).strip()[:150] if m else "", "author": ""}
+    except Exception:
+        return {"title": "", "author": ""}
+
+
+def style_note():
+    """My style: their taste for every video, from Settings."""
+    st = S.my_style()
+    head = ("\nMy style (their taste for every video, in every project; follow it unless the brief or they say otherwise):\n" + st + "\n"
+            if st else "\nMy style (their taste for every video) is empty so far.\n")
+    return head + ("When they say something that should hold for every video, not just this one (\"I always...\", \"never use...\", "
+                   "\"I like my titles...\"), add it as one short line to {app}/my-style.txt and tell them \"I added that to My style.\" "
+                   "Things just for this video go in its brief instead.\n")
+
+
+# While a video is still empty, Claude is interviewing (voice first, one question at a time, and quick).
+# Reading files is what makes a reply take 6 to 10 seconds; a plain reply takes about 3, so the interview just talks.
+INTERVIEW = """
+This video is still empty, so right now you're interviewing them before the first draft. They're probably talking out loud.
+- Don't read files or run anything while you interview. Just reply, fast, in one to three short sentences.
+- Ask one question at a time. Start from their vision, then follow what they say: if it's a trip, ask where they went and
+  which moments mattered most; if it's for someone, ask about that person. Be warm and curious, like a friend who edits videos.
+- Over the talk, learn: what it's for, who will watch, about how long, the feel (and music they love or hate), and moments or
+  people that must be in it.
+- Example videos help more than anything else, so ask for one on purpose, right after you understand their vision: "Do you
+  have a video or two with the feel you want? Paste the link in step 2, under Show Claude a video you love." Ask once; if
+  they say no, that's fine.
+- When they share one ("Here's a video with the feel I want: ..."), you get its title. Don't open the link. Say in a few
+  words what you take from the title, then ask what they love about it: the pace, the music, how it starts, the words on
+  screen? What they say about it is gold for the brief.
+- You also need the folder with their photos and videos. They can click Choose folder in step 3, or just say where it is.
+- When you have the basics and the folder, ask if they're ready: "Anything else you want me to know, or shall I start?"
+  and put [start] on its own line at the very end. The editor turns that into a Start button, so they never have to guess
+  when to say go. Do this right away when they choose the folder after you've talked, and in every reply after that.
+  If you still need the folder, ask for it instead (no [start] yet).
+- "I'm ready. Please start the first draft." (the Start button), or "go", "start", "that's all": read {app}/GUIDE.md, write
+  what you learned into the video's brief, bring the folder in, and build the first draft. If you
+  never got the folder, ask for it first. Your reply when it's done: say what you made, short.
+- To bring the folder in, run exactly this, on its own (no cd, nothing before or after it, or the Mac blocks it):
+  python3 "{app}/edits/start.py" "<their folder>" --project "{projfolder}"
+  A big folder takes a while, so run it in the background. It copies first, then gets things ready; you can start
+  looking with the picture sheets as soon as it says "Copied into". Don't ask them to approve anything.
+- While you interview, don't say whether you changed anything."""
+
+
+# Keep Claude running between messages (2026-12-04). Starting Claude takes about 4 seconds on every message;
+# a Claude that stays open answers in about 2. One stays open per video (and per mode: interview or editing),
+# and closes itself after 20 quiet minutes. If anything goes wrong, the message is sent the old way.
+class LiveClaude:
+    def __init__(self, key, cmd, cwd, env):
+        import queue
+        self.key, self.used, self.q = key, datetime.datetime.now(), queue.Queue()
+        self.proc = subprocess.Popen(cmd + ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+                                     cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("type") == "result":
+                self.q.put(d)
+        self.q.put(None)  # it closed
+
+    def alive(self):
+        return self.proc.poll() is None
+
+    def ask(self, prompt, timeout=900):
+        import queue
+        self.used = datetime.datetime.now()
+        self.proc.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
+        self.proc.stdin.flush()
+        try:
+            return self.q.get(timeout=timeout)
+        except queue.Empty:
+            self.close()
+            return None
+
+    def close(self):
+        try:
+            self.proc.kill()
+        except Exception:
+            pass
+
+
+LIVE_CLAUDE = {}
+LIVE_LOCK = threading.Lock()
+
+
+def close_quiet_claudes():
+    while True:
+        threading.Event().wait(60)
+        with LIVE_LOCK:
+            for k, c in list(LIVE_CLAUDE.items()):
+                if not c.alive() or (datetime.datetime.now() - c.used).seconds > 1200:
+                    c.close(); LIVE_CLAUDE.pop(k, None)
+
+
+threading.Thread(target=close_quiet_claudes, daemon=True).start()
+
+
+def chat_with_claude(name, message, context, warm_only=False):
+    f = KEEP / f"chat_{name}.json"
+    st = json.loads(f.read_text()) if f.exists() else {"log": []}
+    prompt = f"{S.NAME or 'They'} said: {message}\n\n(What they have open in the editor: video {name}. {context})"
+    try:
+        empty = not json.loads((EDITS / f"{name}.json").read_text()).get("items")
+    except (OSError, ValueError):
+        empty = False
+    opts = ["--permission-mode", "acceptEdits",
+            "--append-system-prompt", (SYSTEM + style_note() + (INTERVIEW if empty else "")).replace("{name}", name).replace("{who}", S.WHO)
+            .replace("{proj}", str(PROJ.root)).replace("{projfolder}", PROJ.root.name).replace("{app}", str(ROOT)), "--add-dir", str(ROOT),
+            "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "Bash(ffmpeg:*)", "Bash(ffprobe:*)",
+            f"Bash(python3 {ROOT / 'edits' / 'start.py'}:*)", f"Bash(python3 \"{ROOT / 'edits' / 'start.py'}\":*)",
+            f"Bash(python3 \"{ROOT / 'edits' / 'look.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'look.py'}:*)"]
+
+    # Speed (2026-12-02): skip add-ons and connectors for these runs. With them a
+    # one-word answer took about 36 s (session-dots reads 11,000+ status files at every step); without, about 3 s.
+    opts += ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "project,local"]
+    base = [CLAUDE, "-p", prompt, "--output-format", "json"] + opts
+    env = {**os.environ, "CLAUDE_CODE_PLUGIN_DIRS": ""}
+
+    def go(cmd):
+        try:
+            r = subprocess.run(cmd, cwd=PROJ.root, capture_output=True, text=True, timeout=900, env=env)
+            return json.loads(r.stdout or "{}")
+        except Exception as e:  # noqa
+            return {"is_error": True, "result": str(e)}
+
+    d = None
+    # A new My style (or name) means a fresh Claude, so it gets the new instructions
+    key = (str(PROJ.root), name, "interview" if empty else "edit", hash(S.my_style() + S.WHO))
+    with LIVE_LOCK:
+        lc = LIVE_CLAUDE.get(key)
+        for k in [k for k in LIVE_CLAUDE if k[:2] == key[:2] and k != key]:  # the other mode for this video
+            LIVE_CLAUDE.pop(k).close()
+        if not (lc and lc.alive()):
+            try:
+                lc = LiveClaude(key, [CLAUDE, "-p"] + opts + (["--resume", st["session"]] if st.get("session") else []), PROJ.root, env)
+                LIVE_CLAUDE[key] = lc
+            except Exception:
+                lc = None
+    if warm_only:  # Ask Claude was just opened: start Claude now, so the first answer is quick too
+        return {"ok": bool(lc)}
+    if lc:
+        d = lc.ask(prompt)
+        if not d or d.get("is_error"):
+            with LIVE_LOCK:
+                LIVE_CLAUDE.pop(key, None)
+            lc.close()
+            if d and "auth" in str(d.get("result", "")).lower():
+                pass  # signed out: the message below explains
+            else:
+                d = None
+    if d is None:
+        d = go(base + (["--resume", st["session"]] if st.get("session") else []))
+    if d.get("is_error") and st.get("session") and "auth" not in str(d.get("result", "")).lower():
+        d = go(base)  # the old conversation couldn't be picked up; start a fresh one
+    reply = d.get("result") or "Something went wrong. Try again."
+    ok = not d.get("is_error")
+    if not ok and ("auth" in reply.lower() or "login" in reply.lower()):
+        reply = ("I'm signed out on this Mac, so I can't answer here yet. Open Terminal, type claude and press Return, "
+                 "then type /login and follow the steps. Then try again.")
+    if d.get("session_id") and ok:
+        st["session"] = d["session_id"]
+    st["log"] = (st["log"] + [{"who": "you", "text": message}, {"who": "claude", "text": reply, "ok": ok}])[-100:]
+    f.write_text(json.dumps(st, ensure_ascii=False, indent=1))
+    return {"ok": ok, "reply": reply}
+# ---------- My Projects ----------
+def my_projects():
+    """Every project, newest work first, with its videos and the space it takes (measured in the background)."""
+    out = []
+    for p in paths.all_projects():
+        info = p.info()
+        titles = []
+        for n in p.video_names():
+            try:
+                titles.append({"name": n, "title": json.loads((p.videos / f"{n}.json").read_text()).get("title") or n})
+            except (OSError, ValueError):
+                titles.append({"name": n, "title": n})
+        out.append({"folder": p.name, "title": info.get("title") or p.name, "status": p.status,
+                    "archived": info.get("archived", ""), "videos": titles, "open": p.root == PROJ.root,
+                    "bytes": SIZES.get(str(p.root)), "when": max((f.stat().st_mtime for f in p.videos.glob("*.json")), default=0)})
+    threading.Thread(target=measure, daemon=True).start()
+    out.sort(key=lambda x: (x["status"] == "archived", -x["when"]))
+    return out
+
+
+def cover(folder, video=""):
+    """A 640 px picture of a video's first shot, kept in .project/covers so archived projects still have one.
+    With no video, the project's first video. Made the first time it's asked for."""
+    match = [x for x in paths.all_projects() if x.name == folder]
+    if not match:
+        return None
+    p = match[0]
+    video = video or next(iter(p.video_names()), "")
+    if not re.fullmatch(r"[\w-]+", video or "-"):
+        return None
+    src_json = p.videos / f"{video}.json"
+    if not src_json.exists():
+        return None
+    out = p.keep / "covers" / f"{video}.jpg"
+    try:
+        items = json.loads(src_json.read_text()).get("items", [])
+    except ValueError:
+        items = []
+    first = items[0] if items else None
+    tag = out.with_suffix(".src")  # remakes the picture when the video's first shot changes
+    if out.exists() and tag.exists() and tag.read_text() == (first or {}).get("src", ""):
+        return out
+    if not first:
+        return None
+    media = p.media / first["src"]
+    if not media.exists():
+        return out if out.exists() else None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    ff = tools.ffmpeg()
+    with tempfile.TemporaryDirectory() as d:
+        if media.suffix.lower() in (".heic", ".jpg", ".jpeg", ".png"):
+            subprocess.run(["qlmanage", "-t", "-s", "800", "-o", d, str(media)], capture_output=True)
+            src = pathlib.Path(d) / (media.name + ".png")
+            if not src.exists():
+                return None
+        else:
+            src = pathlib.Path(d) / "f.png"
+            at = float(first.get("in", 0)) + 1
+            subprocess.run([ff, "-v", "error", "-y", "-ss", f"{at:.2f}", "-i", str(media), "-frames:v", "1", str(src)], capture_output=True)
+            if not src.exists():
+                return None
+        subprocess.run([ff, "-v", "error", "-y", "-i", str(src), "-vf",
+                        "scale=640:360:force_original_aspect_ratio=increase,crop=640:360", "-q:v", "4", str(out)], capture_output=True)
+    tag.write_text(first.get("src", ""))
+    return out if out.exists() else None
+
+
+SIZES = {}
+
+
+def measure():
+    for p in paths.all_projects():
+        SIZES[str(p.root)] = archive.size_of(p.root)
+
+
+def start_ready():
+    """An archived project was opened: rebuild its previews in the background (about 10 minutes)."""
+    key = str(PROJ.root)
+    if GETTING_READY.get(key, {}).get("state") == "running":
+        return
+    GETTING_READY[key] = {"state": "running", "started": datetime.datetime.now()}
+    p = PROJ
+
+    def go():
+        GETTING_READY[key]["state"] = "done" if archive.ready(p) else "failed"
+    threading.Thread(target=go, daemon=True).start()
+
+
+def ready_status():
+    r = GETTING_READY.get(str(PROJ.root))
+    if PROJ.status != "archived" and (not r or r["state"] == "done"):
+        return {"state": "ready", "project": PROJ.info().get("title") or PROJ.name, "folder": PROJ.name}
+    if not r:  # archived, and no one asked to open it yet: the page shows My Projects
+        return {"state": "archived", "project": PROJ.info().get("title") or PROJ.name, "folder": PROJ.name}
+    done = sum(1 for _ in (WORK / "thumbs").glob("*")) if (WORK / "thumbs").exists() else 0
+    total = sum(1 for f in MEDIA.iterdir() if f.is_file()) if MEDIA.exists() else 0
+    return {"state": r["state"], "project": PROJ.info().get("title") or PROJ.name, "folder": PROJ.name,
+            "mins": (datetime.datetime.now() - r["started"]).seconds // 60, "done": done, "total": total}
+
+
+if __name__ == "__main__":
+    print(f"Director Mode: http://localhost:{PORT}")
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

@@ -1,0 +1,2380 @@
+/* Director Mode: a co-editor. You and Claude edit the same video together.
+   It plays a rough preview; Claude makes the finished video from the saved project file. */
+'use strict';
+let glow = new Set(), glowMusic = new Set();
+let videoWait = false, waitedFor = 0;  // the red line waits for a clip that's still starting (see runVideo)  // pieces Claude just changed (see showChanges)
+const $ = s => document.querySelector(s);
+const NAME = new URLSearchParams(location.search).get('p') || 'video1';
+const FPS = 30;
+let OPEN_PROJECT = null, P = null, LIB = {videos: [], photos: []}, VDUR = {}, ASPECT = {}, LIVE = {};
+let sel = null;            // {type:'item'|'over'|'text', id, k}
+let playhead = 0, playing = false, total = 0, pps = 10;
+let dragging = false, claudeTurn = 0;
+let undo = [], redo = [], saveTimer = null, libTab = 'videos', VERSION = '', SONGS = {library: [], loops: []};
+const music = new Audio(); music.preload = 'auto';
+
+/* ---------- helpers ---------- */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const r1 = v => Math.round(v * 100) / 100;
+const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`; };
+const fmtShort = t => { const m = Math.floor(t / 60), s = Math.round(t - m * 60); return `${m}:${String(s).padStart(2, '0')}`; };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const isPhoto = n => /\.(heic|jpe?g|png)$/i.test(n);
+const thumbURL = n => '/media/thumb/' + encodeURIComponent(n) + '.jpg';
+const photoURL = n => '/media/photo/' + encodeURIComponent(n) + '.jpg';
+const prevURL = n => '/media/preview/' + encodeURIComponent(n.replace(/\.[^.]+$/, '')) + '.mp4';
+let idn = 1;
+const newId = () => { let id; do { id = 'n' + (idn++); } while (P.items.some(i => i.id === id)); return id; };
+// whole video frames (30 a second), the same rule as edits/render.py, so music and pictures never drift apart
+const dur = it => Math.max(1, Math.round((it.kind === 'clip' ? it.out - it.in : it.dur) * 30)) / 30;
+const findItem = id => P.items.find(i => i.id === id);
+const MOVES = {
+  in: () => ({start: {x: 0, y: 0, w: 1}, end: box(1 / 1.14)}),
+  out: () => ({start: box(1 / 1.14), end: {x: 0, y: 0, w: 1}}),
+  right: () => ({start: box(1 / 1.12, 0), end: box(1 / 1.12, 1 - 1 / 1.12)}),
+  left: () => ({start: box(1 / 1.12, 1 - 1 / 1.12), end: box(1 / 1.12, 0)}),
+  up: () => ({start: box(1 / 1.12, null, 1 - 1 / 1.12), end: box(1 / 1.12, null, 0)}),
+  still: () => ({start: {x: 0, y: 0, w: 1}, end: {x: 0, y: 0, w: 1}}),
+  closer: () => ({start: box(0.6), end: box(0.6)}),
+};
+function box(w, x = null, y = null) { return {x: r4(x ?? (1 - w) / 2), y: r4(y ?? (1 - w) / 2), w: r4(w)}; }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+
+/* ---------- transitions and color (Phase 2, 2026-12-02) ---------- */
+// Transitions that overlap two pieces. "black" is a dip (fade out, fade in), "cut" is nothing.
+const TRANS = [['cut', 'Straight cut'], ['crossfade', 'Mix (crossfade)'], ['black', 'Dip to black'], ['white', 'Dip to white'],
+  ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['wipe', 'Wipe'], ['zoom', 'Zoom through'], ['circle', 'Circle open']];
+const OVERLAP = new Set(['crossfade', 'white', 'slideleft', 'slideright', 'wipe', 'zoom', 'circle']);
+const TRANS_TAG = {crossfade: '⤫ mix', black: '◐ black', white: '○ white', slideleft: '← slide', slideright: '→ slide', wipe: '▌ wipe', zoom: '⊕ zoom', circle: '◯ circle'};
+// Color sliders, each -1 to 1 (0 = untouched). The finished video uses the same numbers (edits/render.py color_filter).
+const hasColor = c => c && ['b', 'c', 'w', 's'].some(k => Math.abs(c[k] || 0) > 1e-3);
+function applyColor(wrap, c) {
+  const box = wrap._c; if (!box) return;
+  let tint = box._tint;
+  if (!hasColor(c)) { if (box.style.filter) box.style.filter = ''; if (tint) tint.style.opacity = 0; return; }
+  const b = c.b || 0, k = c.c || 0, w = c.w || 0, s = c.s || 0;
+  box.style.filter = `brightness(${1 + b * 0.3}) contrast(${1 + k * 0.35}) saturate(${s > 0 ? 1 + s * 0.6 : 1 + s})`;
+  if (!tint) { tint = document.createElement('div'); tint.className = 'tint'; box.appendChild(tint); box._tint = tint; }
+  tint.style.background = w >= 0 ? '#ff8a2a' : '#2a7dff'; tint.style.opacity = Math.abs(w) * 0.45;
+}
+
+/* ---------- layout: where each item sits on the timeline ---------- */
+function layout() {
+  let t = 0;
+  P.items.forEach((it, i) => {
+    it._start = t; it._dur = dur(it);
+    const x = (OVERLAP.has(it.transition) && i < P.items.length - 1)
+      ? Math.min(it.trans_len, it._dur / 2, dur(P.items[i + 1]) / 2) : 0;
+    it._x = x; t += it._dur - x;
+  });
+  total = t;
+  // music pieces stay connected to the clip they start on (like Final Cut), so trimming earlier clips carries them along
+  if (MC()) MC().forEach(c => { const it = c.at && P.items.find(x => x.id === c.at); if (it) c.start = r2(Math.max(0, it._start + (c.off || 0))); else anchorPiece(c); });
+}
+function itemAt(t) {
+  let cur = null;
+  for (const it of P.items) if (it._start <= t + 1e-6) cur = it; else break;
+  return cur;
+}
+function effFadeIn(i) { const it = P.items[i], pv = P.items[i - 1]; return Math.max(it.fade_in || 0, pv && pv.transition === 'black' ? pv.trans_len / 2 : 0); }
+function effFadeOut(i) { const it = P.items[i]; return Math.max(it.fade_out || 0, it.transition === 'black' ? it.trans_len / 2 : 0); }
+
+/* ---------- loading ---------- */
+async function load() {
+  // An archived project gets rebuilt before it can be edited; otherwise make sure this video is in the open project.
+  const rd = await fetch('/api/ready').then(r => r.json()).catch(() => ({state: 'ready'}));
+  $('#projName').textContent = rd.project || ''; OPEN_PROJECT = rd.folder || null;
+  if (rd.state !== 'ready') return waitUntilReady(rd);
+  const vids = await fetch('/api/projects').then(r => r.json());
+  if (!vids.includes(NAME)) { location.replace('?p=' + vids[0]); return; }
+  const [proj, lib] = await Promise.all([
+    fetch('/api/project?name=' + NAME).then(r => r.json()),
+    fetch('/api/library').then(r => r.ok ? r.json() : {videos: [], photos: []}).catch(() => ({videos: [], photos: []})),
+  ]);
+  P = proj.project; VERSION = proj.version; myVersions.add(VERSION); baseP = JSON.parse(JSON.stringify(P)); LIB = lib;
+  try { SONGS = await fetch('/api/songs').then(r => r.json()); } catch (e) {}
+  try { LIVE = await fetch('/api/live').then(r => r.json()); } catch (e) {}
+  if (P.music && P.music.song && !P.music.track) { P.music.track = P.music.song; delete P.music.song; }
+  LIB.videos.forEach(v => VDUR[v.name] = v.dur);
+  $('#projTitle').textContent = P.title || NAME;
+  layout();
+  if (ensurePieces()) changed();
+  renderLibrary(); renderTimeline(); renderInspector(); renderFrame();
+  loadMusic();
+  status('Ready');
+  maybeFirstTour();
+  const q = new URLSearchParams(location.search);
+  if (q.get('reframe')) {  // a Tall or Square copy was just made: Claude fixes the framing right away
+    history.replaceState(null, '', '?p=' + NAME);
+    localStorage.tourDone = '1';
+    await openChat();
+    sendChat(`I just made this ${SHAPES[shapeOf()].name} copy of the video. Everything is centered for now. Please fix the framing for the ${SHAPES[shapeOf()].name.toLowerCase()} shape: for each piece, set its focus so the people and the action stay in the frame, use fit "whole" where the whole picture should show, and check that the words fit. Then tell me in a sentence what you changed.`);
+  }
+}
+// Wide / Tall / Square buttons under the picture. Tall and Square are separate copies of the video
+// (the Wide one stays as it is). Switching opens the copy, making it first if needed.
+$('#shapeBar').onclick = async e => {
+  const b = e.target.closest('button'); if (!b || !P || b.dataset.shape === shapeOf()) return;
+  if (claudeBusy) return status('Claude is still working. Try again in a moment.');
+  await flushSave();
+  const r = await fetch(`/api/shape-copy?name=${NAME}&shape=${b.dataset.shape}`, {method: 'POST'}).then(r => r.json()).catch(() => ({}));
+  if (!r.name) return status('Could not change the shape.');
+  location.href = '/?p=' + r.name + (r.made && P.items.length ? '&reframe=1' : '');
+};
+const songAudio = new Map();  // song name -> Audio
+function songURL(name) { return SONGS.loops.includes(name) ? null : '/media/lib/' + name.split('/').map(encodeURIComponent).join('/'); }
+async function audioFor(name) {
+  if (songAudio.has(name)) return songAudio.get(name);
+  const a = new Audio(); a.preload = 'auto'; a.loop = true; songAudio.set(name, a); a._song = name; for (const k of ['seeking', 'waiting', 'pause', 'play']) a.addEventListener(k, () => logEvt(k, a));
+  let url = songURL(name);
+  if (!url) { try { url = (await fetch(`/api/music?song=${encodeURIComponent(name)}&len=600`).then(r => r.json())).url; } catch (e) { return a; } }
+  a.src = url; return a;
+}
+function songSpans() {
+  if (MC()) return [];
+  const first = P.music && (P.music.track || P.music.song);
+  if (!first) return [];
+  const sp = [{start: 0, name: first, vol: P.music.track_vol ?? 1, owner: null}];
+  P.items.forEach(it => { if (it.song && it._start > 0.5) sp.push({start: it._start, name: it.song, vol: it.song_vol ?? 1, owner: it}); });
+  sp.forEach((s, i) => { s.end = i + 1 < sp.length ? sp[i + 1].start : total; s.endOn = i + 1 === sp.length && !!(s.owner && s.owner.song_end); });
+  return sp;
+}
+function loadMusic() { if (MC()) { MC().forEach(c => { audioForClip(c); songWave(c.song); }); return; } songSpans().forEach(s => audioFor(s.name)); }
+
+/* ---------- music pieces (2026-12-03: "like Final Cut Pro") ----------
+   P.music.clips = [{id, song, start, in, len, row, vol, fin, fout}]: a part of a song ("in" seconds into it) placed
+   anywhere on one of two Music rows, with its own volume and fades. Pieces can overlap. edits/render.py uses the same. */
+const MC = () => (P && P.music && Array.isArray(P.music.clips)) ? P.music.clips : null;
+const SONGDUR = {};
+const MROW_H = 38;  // inside height of a music piece, in pixels
+const r2 = v => Math.round(v * 100) / 100;
+function songWave(name) {
+  const key = '♪' + name;
+  if (WAVES[key]) return WAVES[key];
+  if (!waveAsked[key]) {
+    waveAsked[key] = true;
+    fetch('/api/wave?song=' + encodeURIComponent(name)).then(r => r.json()).then(d => { WAVES[key] = d; SONGDUR[name] = d.dur; drawMusicWaves(); })
+      .catch(() => { waveAsked[key] = false; });
+  }
+  return null;
+}
+async function songDur(name) {
+  songWave(name);
+  for (let i = 0; i < 100 && !SONGDUR[name]; i++) await new Promise(r => setTimeout(r, 100));
+  return SONGDUR[name] || 120;
+}
+const clipAudio = new Map();  // piece id -> its own Audio (two pieces of one song can overlap)
+function audioForClip(c) {
+  let a = clipAudio.get(c.id);
+  if (!a || a._song !== c.song) {
+    if (a) a.pause();
+    a = new Audio(); a.preload = 'auto'; a.loop = true; a._song = c.song; for (const k of ['seeking', 'waiting', 'pause', 'play']) a.addEventListener(k, () => logEvt(k, a));
+    const u = songURL(c.song); if (u) a.src = u;
+    clipAudio.set(c.id, a);
+  }
+  return a;
+}
+function anchorPiece(c) {  // remember which clip a music piece starts on, and how far into it
+  const it = itemAt(clamp(c.start, 0, Math.max(0, total - 1e-3))) || P.items[0]; if (!it) return;
+  c.at = it.id; c.off = r2(c.start - it._start);
+}
+function newClipId() { const ids = new Set((MC() || []).map(c => c.id)); let n = 1; while (ids.has('m' + n)) n++; return 'm' + n; }
+function gainAt(c, t) {  // a piece's fade in / fade out at time t
+  const x = t - c.start; let g = 1;
+  if (c.fin > 0) g = Math.min(g, x / c.fin);
+  if (c.fout > 0) g = Math.min(g, (c.len - x) / c.fout);
+  return clamp(g, 0, 1);
+}
+// older projects had "a new song starts at this clip": turn those into music pieces once
+function ensurePieces() {
+  if (!P.music || MC() || !(P.music.track || P.music.song)) return false;
+  const sp = songSpans(), XF = 1.5;
+  const clips = sp.map((s, k) => {
+    const last = k + 1 === sp.length;
+    return {id: 'm' + (k + 1), song: s.name, start: r2(s.start), in: 0, len: r2(s.end - s.start + (last ? 0 : XF)), row: k % 2,
+            vol: s.vol, fin: k ? XF : 1.5, fout: last ? (s.endOn ? 0.3 : 4) : XF, endOn: s.endOn};
+  });
+  P.items.forEach(it => { delete it.song; delete it.song_vol; delete it.song_end; });
+  delete P.music.track; delete P.music.song; delete P.music.track_vol;
+  P.music.clips = clips.map(({endOn, ...c}) => c);
+  P.music.clips.forEach(anchorPiece);
+  clips.forEach((c, k) => { if (c.endOn) songDur(c.song).then(d => { P.music.clips[k].in = r2(Math.max(0, d - c.len)); renderTimeline(); changed(); }); });
+  return true;
+}
+function pieceHTML(c) {
+  const W = Math.max(8, c.len * pps), H = MROW_H, y = 2 + (H - 4) * (1 - clamp(c.vol ?? 1, 0, 2) / 2), yb = H - 1;
+  const a = Math.min((c.fin || 0) * pps, W), b = Math.max(a, W - (c.fout || 0) * pps);
+  const on = sel && sel.type === 'mclip' && sel.mid === c.id, pts = `0,${yb} ${a},${y} ${b},${y} ${W},${yb}`;
+  return `<div class="mblk${on ? ' sel' : ''}${glowMusic.has(c.id) ? ' glow' : ''}" data-mid="${c.id}" style="left:${c.start * pps}px;width:${W}px">
+    <canvas class="mwave" data-mid="${c.id}"></canvas>
+    <svg class="mvol" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polygon points="${pts}"/><polyline points="${pts}"/></svg>
+    <div class="lbl">♪ ${esc(songShort(c.song))} · ${Math.round((c.vol ?? 1) * 100)}%</div>
+    <div class="vbar" data-mvol style="left:${a}px;width:${Math.max(0, b - a)}px;top:${y}px" title="Drag up or down: this music's volume"></div>
+    <div class="h l" data-medge="l" title="Drag to trim the start"></div><div class="h r" data-medge="r" title="Drag to trim the end"></div>
+    <div class="fdot" data-mfade="in" style="left:${a}px;top:${y}px" title="Drag right to fade in"></div>
+    <div class="fdot" data-mfade="out" style="left:${b}px;top:${y}px" title="Drag left to fade out"></div></div>`;
+}
+function drawMusicWaves() {
+  document.querySelectorAll('canvas.mwave').forEach(cv => {
+    const c = MC() && MC().find(x => x.id === cv.dataset.mid); if (!c) return;
+    const w = songWave(c.song); if (w) paintWave(cv, w, c.in || 0, (c.in || 0) + c.len, 0.9);
+  });
+}
+// Keep a song in step with the red line. The music leads: if it's a little ahead (a clip was slow to start, which
+// happens in Safari and the Mac app), the red line catches up to it. Pulling the music back made it repeat a beat at
+// the start of clips (heard in the Mac app). Only a big gap moves the music.
+let musicLead = 0;
+function musicSync(a, want) {
+  if (!playing) { if (!a.paused) a.pause(); return; }
+  const ahead = a.currentTime - want;
+  if (a.paused) { if (Math.abs(ahead) > 0.3) a.currentTime = want; a.play().catch(() => {}); return; }
+  if (a.seeking) return;
+  if (ahead > 0.03 && ahead < 1.5) { musicLead = Math.max(musicLead, ahead); return; }
+  if (Math.abs(ahead) > 0.4) a.currentTime = want;
+}
+function playPieces(t, it) {
+  const lvl = it ? musicLevel(it) : 0, live = new Set();
+  MC().forEach(c => {
+    if (t < c.start || t >= c.start + c.len) return;
+    live.add(c.id);
+    const a = audioForClip(c); if (!a.src) return;
+    a.volume = clamp(lvl * (c.vol ?? 1) * gainAt(c, t), 0, 1);
+    const d = a.duration || 1e9, want = ((c.in || 0) + t - c.start) % d;
+    musicSync(a, want);
+  });
+  clipAudio.forEach((a, id) => { if (!live.has(id) && !a.paused) a.pause(); });
+}
+async function addPiece(name, t, row) {
+  const d = await songDur(name);
+  commit(() => {
+    const c = {id: newClipId(), song: name, start: r2(t), in: 0, len: r2(Math.max(1, Math.min(d, total - t))), row: row ?? 0, vol: 1, fin: 0.5, fout: 1.5};
+    if (row == null) { const busy = r => MC().some(o => o.row === r && o.start < c.start + c.len && c.start < o.start + o.len); c.row = busy(0) && !busy(1) ? 1 : 0; }
+    anchorPiece(c); MC().push(c); sel = {type: 'mclip', mid: c.id, id: (itemAt(c.start) || P.items[0]).id};
+  });
+  loadMusic(); renderLibrary(); status('Added ' + songShort(name) + '. Drag it to move, drag its ends to trim, drag the dots to fade.');
+}
+function dragPiece(e, mb) {
+  const c = MC().find(x => x.id === mb.dataset.mid); if (!c) return;
+  const tg = e.target.dataset;
+  const mode = tg.mfade ? 'f' + tg.mfade : tg.medge ? 'e' + tg.medge : tg.mvol !== undefined ? 'vol' : 'move';
+  sel = {type: 'mclip', mid: c.id, id: (itemAt(clamp(c.start, 0, total)) || P.items[0]).id};
+  const x0 = e.clientX, y0 = e.clientY, orig = {...c, fin: c.fin || 0, fout: c.fout || 0, in: c.in || 0, vol: c.vol ?? 1};
+  let started = false; dragging = true;
+  const pts = [playhead, 0, total];
+  P.items.forEach(o => pts.push(o._start, o._start + o._dur));
+  MC().forEach(o => { if (o !== c) pts.push(o.start, o.start + o.len); });
+  renderTimeline(); renderInspectorSoon();
+  const move = ev => {
+    const dx = ev.clientX - x0, dy = ev.clientY - y0;
+    if (!started && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+    if (!started) { started = true; pushUndo(); }
+    const dt = dx / pps;
+    if (mode === 'fin') c.fin = r2(clamp(orig.fin + dt, 0, c.len - (c.fout || 0)));
+    else if (mode === 'fout') c.fout = r2(clamp(orig.fout - dt, 0, c.len - (c.fin || 0)));
+    else if (mode === 'vol') { c.vol = r2(clamp(orig.vol - dy / ((MROW_H - 4) / 2), 0, 2)); status('Music volume ' + Math.round(c.vol * 100) + '%'); }
+    else if (mode === 'el') {
+      const s2 = Math.max(0, clamp(snapTo(orig.start + dt, pts), orig.start - orig.in, orig.start + orig.len - 0.5)), d = s2 - orig.start;
+      c.start = r2(s2); c.in = r2(orig.in + d); c.len = r2(orig.len - d);
+    } else if (mode === 'er') {
+      const most = SONGDUR[c.song] ? Math.max(orig.len, SONGDUR[c.song] - orig.in) : 3600;
+      c.len = r2(clamp(snapTo(orig.start + orig.len + dt, pts) - c.start, 0.5, most));
+    } else {
+      const s1 = orig.start + dt, e1 = s1 + orig.len, ss = snapTo(s1, pts), ee = snapTo(e1, pts);
+      const a = ss !== s1 && (ee === e1 || Math.abs(ss - s1) <= Math.abs(ee - e1)) ? ss : ee !== e1 ? ee - orig.len : s1;
+      c.start = r2(Math.max(0, a));
+      const top2 = $('#rowMusic2').getBoundingClientRect().top;
+      c.row = ev.clientY >= top2 ? 1 : 0;
+    }
+    anchorPiece(c); renderTimeline();
+    if (mode === 'el') seek(c.start, true); else if (mode === 'er') seek(c.start + c.len - 0.05, true);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); dragging = false; showSnap(null);
+    if (!started) { seek(clamp(tlX(e) / pps, 0, total), true); renderTimeline(); renderInspector(); return; }
+    refresh();
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}
+function renderPiecePanel(el) {
+  const c = MC() && MC().find(x => x.id === sel.mid); if (!c) { sel = null; return renderProjectPanel(el); }
+  const d = SONGDUR[c.song];
+  el.innerHTML = head('♪ ' + songShort(c.song), 'Drag the piece to move it, or up and down to switch rows. Drag its ends to trim, the white dots to fade, and the line up or down for volume. Drop songs from the Music tab onto either Music row.') +
+    `<div class="sub">${fmt(c.start)} to ${fmt(c.start + c.len)}</div>
+    ${field('Song', `<select data-mc="song">${songOptions(c.song, '(pick a song)')}</select>`)}
+    ${field('Volume', slider('data-mc="vol"', c.vol ?? 1, 2))}
+    ${field('Fade in', `<input type="number" step="0.1" min="0" data-mc="fin" value="${c.fin || 0}"> s`)}
+    ${field('Fade out', `<input type="number" step="0.1" min="0" data-mc="fout" value="${c.fout || 0}"> s`)}
+    <div class="pair"><button id="pEnd" title="Slides the song so its own ending lands right where this piece ends">End on the song's ending</button><button id="pDel">Remove</button></div>` +
+    sect('timing', 'Exact timing',
+      field('Starts at', `<input type="number" step="0.1" min="0" data-mc="start" value="${c.start}"> s`) +
+      field('How long', `<input type="number" step="0.1" min="0.5" data-mc="len" value="${c.len}"> s`) +
+      field('Into the song', `<input type="number" step="0.1" min="0" data-mc="in" value="${c.in || 0}"> s${d ? ` <span class="note">of ${d.toFixed(1)}</span>` : ''}`)) +
+    musicSect();
+}
+const songShort = n => (n || '').split('/').pop().replace(/\.[^.]+$/, '').replace(/[-_]?VideoHeroMusic\d+/, '').replace(/_/g, ' ');
+function songOptions(cur, none) {
+  const o = v => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(songShort(v))}</option>`;
+  return `<option value="">${none}</option><optgroup label="Your music">${SONGS.library.map(o).join('')}</optgroup><optgroup label="Simple loops">${SONGS.loops.map(o).join('')}</optgroup>`;
+}
+
+/* ---------- undo / save ----------
+   One undo list for you and Claude. Each step remembers who made it and what the video looked like
+   before, so the History list can say "Claude shortened clip 4" or "You moved a photo". */
+function snapshot() { return JSON.stringify({items: P.items, music: P.music, notes: P.notes, brief: P.brief}, (k, v) => k.startsWith('_') ? undefined : v); }
+function pushUndo(who = 'you', tag = null) {
+  const top = undo[undo.length - 1], now = snapshot();
+  if (top && top.snap === now && !top.label) undo.pop();  // the last step turned out to change nothing
+  undo.push({snap: snapshot(), who, tag, at: Date.now()}); if (undo.length > 200) undo.shift(); redo = []; renderHistory(); }
+function restore(s) { const o = JSON.parse(s); P.items = o.items; P.music = o.music; P.notes = o.notes; P.brief = o.brief; refresh(); }
+function doUndo() {
+  if (!undo.length || claudeBusy) return;
+  const label = labelOf(undo.length - 1), e = undo.pop(); redo.push({...e, label, snap: snapshot()}); restore(e.snap);
+  e.label = label;
+  status('Undone: ' + e.label); renderHistory();
+}
+function doRedo() {
+  if (!redo.length || claudeBusy) return;
+  const label = labelOf(redo.length - 1, redo), e = redo.pop(); undo.push({...e, label, snap: snapshot()}); restore(e.snap);
+  e.label = label;
+  status('Redone: ' + e.label); renderHistory();
+}
+function cleanJSON() { return JSON.stringify(P, (k, v) => k.startsWith('_') ? undefined : v); }
+let baseP = null;  // the file as this window last saw it (to tell whose change is whose when both edit at once)
+const myVersions = new Set();  // file versions this window loaded or saved itself (not someone else's change)
+let saving = false;
+async function save(keep) {
+  clearTimeout(saveTimer); saveTimer = null;
+  saving = true;
+  try {
+    const body = cleanJSON();
+    const r = await fetch(`/api/project?name=${NAME}&keep=${keep ? 1 : 0}&base=${VERSION}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body});
+    if (r.status === 409) {
+      // Someone else changed the file a moment before this save: show theirs and put ours back on top.
+      saving = false;
+      await checkForChanges(true, JSON.parse(body));
+      return;
+    }
+    if (r.ok) { VERSION = (await r.json()).version; myVersions.add(VERSION); baseP = JSON.parse(body); }
+    if (r.ok && !keep && Date.now() - statusAt < 3000) return;
+    status(r.ok ? (keep ? 'Saved a copy at ' + new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : 'Changes kept') : 'Save FAILED', r.ok && !keep);
+  } finally { saving = false; }
+}
+function changed() { if (claudeBusy) return; clearTimeout(saveTimer); saveTimer = setTimeout(() => save(false), 600); if (Date.now() - statusAt > 3000) status('Changes not saved yet…', true); }
+
+/* ---------- live sharing: pick up changes made anywhere else (Claude in the editor box or in a chat) ---------- */
+let pendingFrom = null;  // a newer file is waiting because you're in the middle of something
+const busyHere = () => dragging || !$('#projModal').hidden || !$('#motionModal').hidden || !$('#srcModal').hidden || ($('#inspector').contains(document.activeElement) && document.activeElement.matches('input[type=text],input[type=number],textarea'));
+let checking = false;
+async function checkForChanges(force = false, mine = null) {
+  if (!P || saving || (checking && !force)) return;
+  checking = true;
+  try { await checkNow(force, mine); } finally { checking = false; }
+}
+async function checkNow(force, mine) {
+  let v;
+  let vr;
+  try { vr = await fetch('/api/version?name=' + NAME).then(r => r.json()); v = vr.version; } catch (e) { return; }
+  // Claude (or another window) opened a different project: show that one
+  if (OPEN_PROJECT && vr.project && vr.project !== OPEN_PROJECT) { status('Opening ' + vr.project + '…'); location.replace('/'); return; }
+  if (!v || v === VERSION || (myVersions.has(v) && !force)) return;
+  if (busyHere() && !force) { if (!pendingFrom) status('Claude changed the video. It will show as soon as you finish this.'); pendingFrom = v; return; }
+  let proj;
+  try { const r = await fetch('/api/project?name=' + NAME); if (!r.ok) return; proj = await r.json(); } catch (e) { return; }
+  if (saving || !proj.project || proj.version === VERSION || (myVersions.has(proj.version) && !force)) return;
+  pendingFrom = null;
+  applyOutside(proj, mine || (saveTimer ? JSON.parse(cleanJSON()) : null));
+}
+// Three-way merge: a piece only you changed keeps your version; anything Claude changed keeps Claude's.
+function mergeEdits(base, mine, theirs) {
+  const J = v => JSON.stringify(v ?? null), pick = (b, m, t) => J(m) !== J(b) && J(t) === J(b) ? m : t;
+  const out = {...theirs};
+  new Set([...Object.keys(mine), ...Object.keys(theirs)]).forEach(k => { if (k !== 'items') { const v = pick(base[k], mine[k], theirs[k]); if (v === undefined) delete out[k]; else out[k] = v; } });
+  const ids = p => p.items.map(x => x.id), M = new Map(mine.items.map(x => [x.id, x])), T = new Map(theirs.items.map(x => [x.id, x])), B = new Map(base.items.map(x => [x.id, x]));
+  let order = J(ids(theirs)) === J(ids(base)) ? ids(mine) : ids(theirs);
+  order = order.filter(id => !(B.has(id) && (!M.has(id) || !T.has(id))));   // removed by either of us
+  const addNew = (src, other) => src.items.forEach((x, i) => {                // pieces added by either of us
+    if (B.has(x.id) || order.includes(x.id)) return;
+    const prev = src.items.slice(0, i).reverse().find(y => order.includes(y.id));
+    order.splice(prev ? order.indexOf(prev.id) + 1 : 0, 0, x.id);
+  });
+  addNew(mine); addNew(theirs);
+  out.items = order.map(id => M.has(id) && T.has(id) ? pick(B.get(id), M.get(id), T.get(id)) : (T.get(id) || M.get(id)));
+  return out;
+}
+function applyOutside(proj, mine = null) {
+  const before = snapshot();
+  clearTimeout(saveTimer); saveTimer = null;
+  VERSION = proj.version; myVersions.add(VERSION);
+  const o = proj.project, fresh = JSON.parse(JSON.stringify(o));  // a clean copy before the editor adds its own timing notes
+  const after = JSON.stringify({items: o.items, music: o.music, notes: o.notes});
+  P = o;
+  if (P.music && P.music.song && !P.music.track) { P.music.track = P.music.song; delete P.music.song; }
+  if (after !== before) {
+    // While Claude works inside the editor box, its several saves become one undo step.
+    const top = undo[undo.length - 1];
+    if (claudeBusy && top && top.tag === claudeTurn) { /* same step */ }
+    else {
+      // name only what Claude did: compare the file as this window last saw it with Claude's version
+      const label = !claudeBusy && baseP ? 'Claude ' + describe(J0(baseP), J0(fresh)) : undefined;
+      undo.push({snap: before, who: 'claude', tag: claudeBusy ? claudeTurn : null, at: Date.now(), label}); if (undo.length > 200) undo.shift(); redo = [];
+    }
+  }
+  if (sel && !findItem(sel.id)) sel = null;
+  const tl = $('#timeline'), keepScroll = tl.scrollLeft;
+  layout(); playhead = clamp(playhead, 0, Math.max(0, total - 0.001));
+  renderTimeline(); renderInspector(); renderFrame(); markUsed(); loadMusic();
+  tl.scrollLeft = keepScroll;
+  renderHistory();
+  if (after !== before) status(labelOf(undo.length - 1) + ' (Undo takes it back)');
+  const base = baseP; baseP = fresh;
+  if (mine && base) {
+    // you changed something at the same moment: put your change back on top of Claude's
+    const merged = mergeEdits(base, mine, JSON.parse(JSON.stringify(fresh)));
+    const m = JSON.stringify({items: merged.items, music: merged.music, notes: merged.notes, brief: merged.brief});
+    if (m !== snapshot()) {
+      pushUndo('you'); P.items = merged.items; P.music = merged.music; P.notes = merged.notes; P.brief = merged.brief;
+      if (sel && !findItem(sel.id)) sel = null;
+      refresh(); renderInspector();
+      status('You and Claude changed the video at the same moment. Both changes are kept.');
+    } else if (J0(mine) !== J0(base)) status('Claude changed the same piece you did at the same moment, so Claude\'s version was kept');
+  }
+}
+const J0 = p => JSON.stringify({items: p.items, music: p.music, notes: p.notes, brief: p.brief});
+setInterval(() => { checkForChanges(); }, 1000);
+addEventListener('focus', () => checkForChanges());
+document.addEventListener('focusout', () => { if (pendingFrom) setTimeout(() => checkForChanges(), 50); });
+
+/* ---------- describing a change in plain words ---------- */
+const shortName = s => String(s || '').replace(/\.[^.]+$/, '');
+function describe(beforeStr, afterStr) {
+  let a, b;
+  try { a = JSON.parse(beforeStr); b = JSON.parse(afterStr); } catch (e) { return 'changed the video'; }
+  const A = new Map(a.items.map((x, i) => [x.id, {x, i}])), B = new Map(b.items.map((x, i) => [x.id, {x, i}]));
+  const what = (x, i) => `${x.kind === 'photo' ? 'photo' : 'clip'} ${i + 1} (${shortName(x.src)})`;
+  const out = [];
+  a.items.forEach((x, i) => { if (!B.has(x.id)) out.push('removed ' + what(x, i)); });
+  b.items.forEach((x, i) => { if (!A.has(x.id)) out.push('added ' + what(x, i)); });
+  // moved: compare the order of the pieces both versions have
+  const keptA = a.items.filter(x => B.has(x.id)).map(x => x.id), keptB = b.items.filter(x => A.has(x.id)).map(x => x.id);
+  if (keptA.join() !== keptB.join()) {
+    // the one piece that, taken out of both lists, makes them match again
+    const one = keptB.find(id => keptA.filter(x => x !== id).join() === keptB.filter(x => x !== id).join());
+    out.push(one ? 'moved ' + what(B.get(one).x, B.get(one).i) : 'changed the order');
+  }
+  const len = x => x.kind === 'clip' ? x.out - x.in : x.dur;
+  const J = v => JSON.stringify(v ?? null);
+  b.items.forEach((x, i) => {
+    const p = A.get(x.id); if (!p) return; const y = p.x, nm = what(x, i);
+    if (Math.abs(len(x) - len(y)) > 0.04) out.push((len(x) < len(y) ? 'shortened ' : 'lengthened ') + nm);
+    else if (x.kind === 'clip' && (x.in !== y.in || x.out !== y.out)) out.push('picked a different part of ' + nm);
+    if (x.src !== y.src) out.push('swapped ' + nm);
+    const tx = x.texts || [], ty = y.texts || [];
+    if (tx.length > ty.length) out.push('added words on ' + nm); else if (tx.length < ty.length) out.push('removed words from ' + nm);
+    else if (J(tx) !== J(ty)) out.push('changed the words on ' + nm);
+    const ox = x.overlays || [], oy = y.overlays || [];
+    if (ox.length > oy.length) out.push('added a photo over ' + nm); else if (ox.length < oy.length) out.push('removed a photo from ' + nm);
+    else if (J(ox) !== J(oy)) out.push(ox.some((o, k) => o.src === oy[k].src && J(o.motion) !== J(oy[k].motion)) ? 'changed a photo\'s movement on ' + nm : 'moved a photo on ' + nm);
+    if (J(x.motion) !== J(y.motion)) out.push('changed the movement on ' + nm);
+    if ((x.volume ?? 1) !== (y.volume ?? 1)) out.push('changed the sound of ' + nm);
+    if (J(x.live) !== J(y.live)) out.push((x.live ? 'turned on' : 'turned off') + ' the Live clip on ' + nm);
+    if ((x.music ?? 1) !== (y.music ?? 1) || J(x.song) !== J(y.song) || J(x.song_vol) !== J(y.song_vol) || J(x.song_end) !== J(y.song_end)) out.push('changed the music at ' + nm);
+    if ((x.fade_in || 0) !== (y.fade_in || 0) || (x.fade_out || 0) !== (y.fade_out || 0)) out.push('changed the fade on ' + nm);
+    if (x.transition !== y.transition || x.trans_len !== y.trans_len) out.push('changed the transition after ' + nm);
+    if (J(x.color) !== J(y.color)) out.push('changed the color of ' + nm);
+  });
+  if (J(a.music) !== J(b.music)) out.push('changed the music');
+  if ((a.notes || '') !== (b.notes || '')) out.push('changed the notes');
+  const uniq = [...new Set(out)];
+  if (!uniq.length) return 'made a change';
+  return uniq.slice(0, 2).join(' and ') + (uniq.length > 2 ? ` (+${uniq.length - 2} more)` : '');
+}
+// label for undo step k: compare the video before it with the video after it
+function labelOf(k, list = undo) {
+  const e = list[k]; if (!e) return '';
+  if (!e.label) {
+    const after = list === undo ? (k + 1 < undo.length ? undo[k + 1].snap : snapshot()) : (k + 1 < redo.length ? redo[k + 1].snap : snapshot());
+    const words = list === undo ? describe(e.snap, after) : describe(after, e.snap);
+    const L = (e.who === 'claude' ? 'Claude ' : 'You ') + words;
+    if (list === undo && k < undo.length - 1) e.label = L;  // older steps don't change any more
+    return L;
+  }
+  return e.label;
+}
+function renderHistory() {
+  const box = $('#histList'); if (!box || box.hidden) return;
+  const t = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  let h = '';
+  for (let k = Math.max(0, redo.length - 10); k < redo.length; k++) h += `<button class="hrow undone" data-redo="${k}"><span>${esc(labelOf(k, redo))}</span><small>undone</small></button>`;
+  if (redo.length) h += `<div class="hnow">▲ undone (click to bring back) · ▼ done</div>`;
+  for (let k = undo.length - 1; k >= Math.max(0, undo.length - 25); k--) h += `<button class="hrow ${undo[k].who}" data-undo="${k}"><span>${esc(labelOf(k))}</span><small>${t(undo[k].at)}</small></button>`;
+  if (!undo.length && !redo.length) h += '<div class="note">Nothing yet. Every change you or Claude make shows up here.</div>';
+  box.innerHTML = `<div class="hhead"><b>History</b><span class="note">click a step to go back to just before it</span></div>${h}`;
+}
+function toggleHistory() { const b = $('#histList'); b.hidden = !b.hidden; renderHistory(); }
+$('#histBtn').onclick = e => { e.stopPropagation(); toggleHistory(); };
+$('#histList').addEventListener('click', e => {
+  const r = e.target.closest('.hrow'); if (!r) return; e.stopPropagation();
+  if (r.dataset.undo !== undefined) { const k = +r.dataset.undo; while (undo.length > k) { const n = undo.length; doUndo(); if (undo.length === n) break; } }
+  else { const k = +r.dataset.redo; while (redo.length > k) { const n = redo.length; doRedo(); if (redo.length === n) break; } }
+  renderHistory();
+});
+document.addEventListener('click', e => { if (!e.target.closest('#histList,#histBtn')) $('#histList').hidden = true; });
+
+/* ---------- what you have open, written to work/state_<video>.json for Claude ---------- */
+let stateTimer = null, lastState = '';
+function scheduleState() { clearTimeout(stateTimer); stateTimer = setTimeout(sendState, playing ? 1500 : 400); }
+function sendState() {
+  if (!P) return;
+  const desc = it => it && {id: it.id, number: P.items.indexOf(it) + 1, kind: it.kind, file: it.src, starts_at: r1(it._start), length: r1(it._dur)};
+  const cur = itemAt(playhead), it = sel && findItem(sel.id);
+  const st = {
+    video: NAME, about: chatContext(),
+    red_line: r1(playhead), red_line_shown_as: fmt(playhead), playing,
+    at_red_line: cur ? {...desc(cur), seconds_into_it: r1(playhead - cur._start)} : null,
+    selected: it ? {what: sel.type === 'item' ? (it.kind === 'clip' ? 'video clip' : 'photo') : sel.type === 'over' ? 'photo on top of a clip' : sel.type === 'text' ? 'words on screen' : 'music',
+      piece: desc(it), ...(sel.type === 'over' ? {overlay_number: sel.k, overlay: it.overlays[sel.k]} : sel.type === 'text' ? {text_number: sel.k, text: it.texts[sel.k]} : {})} : null,
+    recent_changes: undo.slice(-10).map((e, j, arr) => labelOf(undo.length - arr.length + j)).reverse(),
+    total_length: r1(total), pieces: P.items.length,
+  };
+  const s = JSON.stringify(st, (k, v) => k.startsWith('_') ? undefined : v);
+  if (s === lastState) return; lastState = s;
+  fetch('/api/state?name=' + NAME, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: s}).catch(() => {});
+}
+let statusAt = 0;  // when a message worth reading was shown; "Changes kept" waits a few seconds so it doesn't hide it
+function status(t, quiet) { $('#status').textContent = t; if (!quiet) statusAt = Date.now(); }
+function refresh() {
+  layout(); renderTimeline(); renderInspector(); renderFrame(); markUsed(); changed(); renderHistory();
+}
+function commit(fn) { pushUndo(); fn(); refresh(); }
+
+/* ---------- library ---------- */
+const HINTS = {
+  videos: 'Drag a video onto the timeline to add it. Double-click to watch the whole thing. Drop your own videos, photos or music here to add them.',
+  photos: 'Drag a photo onto the timeline. Drop it on the Over row to show it on top of a clip. LIVE means it has a moving Live Photo clip.',
+  music: '▶ to listen. Drag a song onto the Music row where it should start, or click a spot on the Music row and press Use. Drop your own songs here to add them.',
+};
+const libAudio = new Audio(); let libPlaying = null;
+libAudio.onended = () => { libPlaying = null; renderLibrary(); };
+function usedSongs() { return new Set(MC() ? MC().map(c => c.song) : songSpans().map(s => s.name)); }
+function renderMusicLib(q) {
+  const used = usedSongs(), grid = $('#libGrid');
+  const list = SONGS.library.filter(n => !q || n.toLowerCase().includes(q));
+  grid.innerHTML = list.map(n => {
+    const folder = n.includes('/') ? n.split('/').slice(0, -1).join(' / ') : 'Music for Videos';
+    return `<div class="song${libPlaying === n ? ' playing' : ''}${used.has(n) ? ' inuse' : ''}" draggable="true" data-songname="${esc(n)}" title="${esc(n)}">
+      <button class="mini" data-listen>${libPlaying === n ? '❚❚' : '▶'}</button>
+      <div class="nm"><b>${esc(songShort(n))}</b><small>${esc(folder)}</small></div>
+      <button class="mini" data-usesong>Use</button></div>`;
+  }).join('') || '<div class="note">No songs match.</div>';
+}
+// put a song in: where the music row was clicked, at the selected clip, or as the opening song
+function useSong(name) {
+  if (MC()) {
+    const c = sel && sel.type === 'mclip' && MC().find(x => x.id === sel.mid);
+    if (c) { commit(() => { c.song = name; }); loadMusic(); renderLibrary(); status('Song changed: ' + songShort(name)); }
+    else addPiece(name, playhead, null);
+    return;
+  }
+  commit(() => {
+    P.music = P.music || {volume: 0.85, duck: true};
+    let target = null;
+    if (sel && sel.type === 'song') target = sel.owner ? findItem(sel.owner) : 'first';
+    else if (sel) { const it = findItem(sel.id); target = !it || P.items.indexOf(it) === 0 ? 'first' : it; }
+    else target = 'first';
+    if (target === 'first') { P.music.track = name; delete P.music.song; delete P.music.track_vol; }
+    else { target.song = name; delete target.song_vol; sel = {type: 'song', id: target.id, owner: target.id}; }
+  });
+  loadMusic(); renderLibrary(); status('Song changed: ' + songShort(name));
+}
+function renderLibrary() {
+  const q = $('#search').value.trim().toLowerCase();
+  $('#libInfo').dataset.tip = HINTS[libTab];
+  $('#libGrid').classList.toggle('music', libTab === 'music');
+  if (libTab === 'music') return renderMusicLib(q);
+  const list = (libTab === 'videos' ? LIB.videos : LIB.photos)
+    .filter(x => !q || (x.name + ' ' + (x.when || '') + ' ' + (x.words || '')).toLowerCase().includes(q));
+  const grid = $('#libGrid');
+  grid.innerHTML = list.map(x => `<div class="lib${x.ok === false ? ' bad' : ''}" draggable="true" data-name="${esc(x.name)}" title="${esc(x.name + '  ' + (x.when || '') + (x.words ? '\n“' + x.words + '…”' : '') + (isPhoto(x.name) ? '\nDouble-click to add after the selected clip' : '\nDouble-click to watch the whole video'))}">
+      <img loading="lazy" src="${thumbURL(x.name)}" alt="">${LIVE[x.name] ? '<span class="livetag">LIVE</span>' : ''}<div class="cap"><span>${esc(x.when || x.name)}</span><span>${x.dur ? fmtShort(x.dur) : ''}</span></div></div>`).join('');
+  markUsed();
+}
+function markUsed() {
+  const used = new Set();
+  P.items.forEach(it => { used.add(it.src); (it.overlays || []).forEach(o => used.add(o.src)); });
+  document.querySelectorAll('.lib').forEach(el => el.classList.toggle('used', used.has(el.dataset.name)));
+}
+function makeItem(name) {
+  const common = {id: newId(), texts: [], overlays: [], fade_in: 0, fade_out: 0, transition: 'cut', trans_len: 0.5, volume: 1, music: 1};
+  if (isPhoto(name)) return {...common, kind: 'photo', src: name, motion: MOVES.in(), ...(liveFits(name) ? {live: true, dur: liveLen(name)} : {dur: 3.5})};
+  const d = VDUR[name] || 10;
+  return {...common, kind: 'clip', src: name, in: 0, out: r1(Math.min(d, 15))};
+}
+
+/* ---------- timeline ---------- */
+// Sound waves (2026-12-03): see where the talking and the quiet are, on clips and in the whole-video viewer
+const WAVES = {}, waveAsked = {};
+function wave(src) {
+  if (WAVES[src]) return WAVES[src];
+  if (!waveAsked[src]) {
+    waveAsked[src] = true;
+    fetch('/api/wave?src=' + encodeURIComponent(src)).then(r => r.json()).then(d => {
+      WAVES[src] = d; drawWaves(); if (!$('#srcModal').hidden && sCtx.name === src) drawSrcWave();
+    }).catch(() => { waveAsked[src] = false; });
+  }
+  return null;
+}
+function paintWave(cv, w, a, b, gain) {
+  const W = cv.width = Math.max(1, Math.round(cv.clientWidth * devicePixelRatio)), H = cv.height = Math.max(1, Math.round(cv.clientHeight * devicePixelRatio));
+  const g = cv.getContext('2d'), p = w.peaks, r = w.rate;
+  g.clearRect(0, 0, W, H); g.fillStyle = cv.dataset.color || 'rgba(120,215,255,.9)';
+  for (let x = 0; x < W; x++) {
+    const i0 = Math.floor((a + (b - a) * x / W) * r), i1 = Math.floor((a + (b - a) * (x + 1) / W) * r);
+    let m = 0; for (let i = i0; i <= i1 && i < p.length; i++) if (p[i] > m) m = p[i];
+    const h = Math.max(m ? 1 : 0, Math.min(H, m / 255 * H * gain)); g.fillRect(x, (H - h) / 2, 1, h);
+  }
+}
+function drawWaves() {
+  document.querySelectorAll('#rowSound canvas.wave').forEach(cv => { const w = wave(cv.dataset.src); if (w) paintWave(cv, w, +cv.dataset.a, +cv.dataset.b, +cv.dataset.g); });
+}
+function drawSrcWave() {
+  const w = wave(sCtx.name), cv = $('#sWave'); if (!w || !cv) return;
+  paintWave(cv, w, 0, sCtx.d, 1);
+}
+function renderTimeline() {
+  showStartSteps();
+  const inner = $('#tlInner');
+  inner.style.width = (total * pps + 600) + 'px';
+  // ruler
+  const step = pps > 40 ? 1 : pps > 15 ? 5 : pps > 6 ? 10 : 30;
+  let h = '';
+  for (let t = 0; t <= total + 60; t += step) h += `<div class="tick" style="left:${t * pps}px">${fmtShort(t)}</div>`;
+  $('#ruler').innerHTML = h;
+  // main
+  let m = '', o = '', w = '', mu = '', snd = '';
+  P.items.forEach((it, i) => {
+    const L = it._start * pps, W = Math.max(6, it._dur * pps);
+    const s = sel && sel.type === 'item' && sel.id === it.id;
+    const fi = effFadeIn(i), fo = effFadeOut(i);
+    const trans = TRANS_TAG[it.transition] || '';
+    m += `<div class="blk ${it.kind}${s ? ' sel' : ''}${glow.has(it.id) ? ' glow' : ''}" data-id="${it.id}" data-role="item" style="left:${L}px;width:${W}px;background-image:url('${thumbURL(it.src)}')">
+      ${fi ? `<div class="fadeTri" style="left:0;width:${fi * pps}px"></div>` : ''}${fo ? `<div class="fadeTri out" style="right:0;width:${fo * pps}px"></div>` : ''}
+      <div class="lbl">${esc(it.src.replace(/\.[^.]+$/, ''))} · ${it._dur.toFixed(1)}s</div>${trans ? `<div class="tx">${trans}</div>` : ''}
+      <div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div>
+      <div class="fh l" data-fade="in" title="Drag right to fade in from black" style="left:${Math.max(0, (it.fade_in || 0) * pps - 6)}px"></div><div class="fh r" data-fade="out" title="Drag left to fade out to black" style="right:${Math.max(0, (it.fade_out || 0) * pps - 6)}px"></div></div>`;
+    (it.overlays || []).forEach((ov, k) => {
+      const ss = sel && sel.type === 'over' && sel.id === it.id && sel.k === k;
+      o += `<div class="blk over${ss ? ' sel' : ''}${glow.has(it.id) ? ' glow' : ''}" data-id="${it.id}" data-k="${k}" data-role="over" style="left:${(it._start + ov.start) * pps}px;width:${Math.max(6, ov.len * pps)}px;background-image:url('${thumbURL(ov.src)}')">
+        <div class="lbl">${esc(ov.src)}</div><div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div></div>`;
+    });
+    (it.texts || []).forEach((tx, k) => {
+      const ss = sel && sel.type === 'text' && sel.id === it.id && sel.k === k;
+      w += `<div class="blk word${ss ? ' sel' : ''}${glow.has(it.id) ? ' glow' : ''}" data-id="${it.id}" data-k="${k}" data-role="text" style="left:${(it._start + tx.start) * pps}px;width:${Math.max(6, tx.len * pps)}px">
+        <div class="lbl">${esc(tx.a)}${tx.b ? ' · ' + esc(tx.b) : ''}</div><div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div></div>`;
+    });
+    if (it.kind === 'clip') snd += `<canvas class="wave" style="left:${L}px;width:${W - 1}px;height:30px" data-src="${esc(it.src)}" data-a="${it.in}" data-b="${it.out}" data-g="${Math.min(1.6, it.volume ?? 1)}"></canvas>`;
+    const lvl = musicLevel(it);
+    if (i === 0) songSpans().forEach(sp => {
+      const on = sel && sel.type === 'song' && (sel.owner || null) === (sp.owner ? sp.owner.id : null);
+      mu += `<div class="songspan${on ? ' sel' : ''}" style="left:${sp.start * pps}px;width:${Math.max(4, (sp.end - sp.start) * pps - 2)}px"></div>`;
+    });
+    mu += `<div class="lvl" title="Music ${Math.round(lvl * 100)}% (click to change)" style="left:${L}px;width:${W - 1}px;height:${Math.max(2, lvl * 34)}px"></div>`;
+    const first = P.music && (P.music.track || P.music.song);
+    if ((i === 0 && first) || (it.song && i > 0)) mu += `<div class="songlbl" style="left:${L}px">♪ ${esc(songShort(i === 0 ? (it.song || first) : it.song))}</div>`;
+  });
+  let mu2 = '';
+  if (MC()) { mu = ''; MC().forEach(c => { if (c.row) mu2 += pieceHTML(c); else mu += pieceHTML(c); }); }
+  $('#rowMain').innerHTML = m; $('#rowOver').innerHTML = o; $('#rowText').innerHTML = w; $('#rowMusic').innerHTML = mu; $('#rowMusic2').innerHTML = mu2; $('#rowSound').innerHTML = snd;
+  drawWaves(); drawMusicWaves(); placePlayhead();
+}
+// How loud the music is during one piece. The finished video uses this same rule.
+function spanAt(t) { let c = null; songSpans().forEach(s => { if (s.start <= t + 1e-6) c = s; }); return c; }
+const talks = it => it.kind === 'clip' && (it.volume ?? 1) > 0;
+function musicLevel(it) {
+  if (!P.music || !(MC() || P.music.track || P.music.song)) return 0;
+  const sp = MC() ? null : spanAt(it._start);
+  const under = P.music.duck ? (P.music.under ?? 0.3) : 1;
+  return clamp((P.music.volume ?? 0.85) * (sp ? sp.vol : 1) * (it.music ?? 1) * (talks(it) ? under : 1), 0, 2);
+}
+function placePlayhead() {
+  scheduleState();
+  $('#playhead').style.left = (playhead * pps) + 'px'; placePins();
+  $('#timecode').textContent = `${fmt(playhead)} / ${fmtShort(total)}`;
+}
+function keepPlayheadVisible() {
+  const tl = $('#timeline'), x = playhead * pps;
+  if (x < tl.scrollLeft + 40 || x > tl.scrollLeft + tl.clientWidth - 80) tl.scrollLeft = Math.max(0, x - tl.clientWidth / 3);
+}
+const tlX = e => e.clientX - $('#tlInner').getBoundingClientRect().left;
+
+// scrub on ruler / empty space
+function scrubStart(e) {
+  if (e.target.closest('.blk')) return;
+  if (!MC() && e.target.closest('#rowMusic') && P.music && (P.music.track || P.music.song)) {
+    const t = clamp(tlX(e) / pps, 0, total), it = itemAt(t), sp = spanAt(t);
+    if (it) { sel = {type: 'song', id: it.id, owner: sp && sp.owner ? sp.owner.id : null}; renderTimeline(); renderInspector(); }
+  }
+  const move = ev => { seek(clamp(tlX(ev) / pps, 0, total)); };
+  move(e);
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}
+let lastClick = {id: null, t: 0};
+$('#timeline').addEventListener('pointerdown', e => {
+  const mb = e.target.closest('.mblk'); if (mb && MC()) return dragPiece(e, mb);
+  const b = e.target.closest('.blk');
+  if (!b) return scrubStart(e);
+  const role = b.dataset.role, it = findItem(b.dataset.id), k = +b.dataset.k, edge = e.target.dataset.edge;
+  if (e.target.dataset.fade) return dragFade(e, it, e.target.dataset.fade);
+  sel = {type: role, id: it.id, k: role === 'item' ? undefined : k};
+  renderInspectorSoon();
+  const x0 = e.clientX; let started = false, undoPushed = false; dragging = true;
+  const orig = JSON.parse(JSON.stringify(role === 'item' ? it : role === 'over' ? it.overlays[k] : it.texts[k]));
+  const origAbs = role === 'item' ? 0 : it._start + orig.start;
+  const mk = $('#dropMark');
+  const move = ev => {
+    const dx = ev.clientX - x0;
+    if (!started && Math.abs(dx) < 4) return;
+    if (!started) { started = true; if (!undoPushed) { pushUndo(); undoPushed = true; } if (!edge) b.classList.add('dragging'); }
+    const dt = dx / pps;
+    // Main <-> Over (2026-12-03): drag a piece up onto the Over row, or an Over piece down into Main
+    const zone = edge ? null : rowZone(ev);
+    if (role === 'item' && !edge) b.style.transform = zone === 'over' ? `translateY(${$('#rowOver').offsetTop - $('#rowMain').offsetTop}px)` : '';
+    if (role === 'item' && zone === 'over') {
+      const r = $('#rowOver'); mk.style.display = 'block'; mk.style.top = r.offsetTop + 'px'; mk.style.height = r.offsetHeight + 'px';
+      mk.style.left = Math.max(0, it._start + dt) * pps + 'px'; return;
+    }
+    if (role === 'over' && zone === 'main') {
+      const idx = dropIndex(tlX(ev)), r = $('#rowMain');
+      mk.style.display = 'block'; mk.style.top = r.offsetTop + 'px'; mk.style.height = r.offsetHeight + 'px';
+      mk.style.left = (idx < P.items.length ? P.items[idx]._start : total) * pps - 1 + 'px'; return;
+    }
+    if (role === 'item') {
+      if (edge === 'l') {
+        if (it.kind === 'clip') it.in = r1(clamp(orig.in + dt, 0, orig.out - 0.3));
+        else it.dur = r1(clamp(orig.dur - dt, 0.5, 60));
+        layout(); renderTimeline(); seek(it._start, true);
+      } else if (edge === 'r') {
+        if (it.kind === 'clip') it.out = r1(clamp(orig.out + dt, orig.in + 0.3, VDUR[it.src] || orig.out + 600));
+        else it.dur = r1(clamp(orig.dur + dt, 0.5, 60));
+        layout(); renderTimeline(); seek(it._start + it._dur - 1 / FPS, true);
+      } else {
+        const x = tlX(ev); const idx = dropIndex(x);
+        mk.style.display = 'block'; mk.style.left = (idx < P.items.length ? P.items[idx]._start : total) * pps - 1 + 'px';
+        mk.style.height = '74px'; mk.style.top = ($('#rowMain').offsetTop) + 'px';
+      }
+    } else {
+      const obj = role === 'over' ? it.overlays[k] : it.texts[k];
+      const pts = snapPoints(role, obj), base = it._start;
+      if (edge === 'r') { let e2 = snapTo(base + orig.start + orig.len + dt, pts); obj.len = r1(clamp(e2 - base - orig.start, 0.5, 120)); }
+      else if (edge === 'l') { const endAbs = base + orig.start + orig.len; let s2 = snapTo(base + orig.start + dt, pts); const nl = clamp(endAbs - s2, 0.5, 120); obj.start = r1(endAbs - nl - base); obj.len = r1(nl); }
+      else {
+        // move: whichever end is close to a neighbor clicks into place
+        const s1 = base + orig.start + dt, e1 = s1 + orig.len;
+        const ss = snapTo(s1, pts), ee = snapTo(e1, pts);
+        const a = ss !== s1 && (ee === e1 || Math.abs(ss - s1) <= Math.abs(ee - e1)) ? ss : ee !== e1 ? ee - orig.len : s1;
+        obj.start = r1(Math.max(-it._start, a - base));
+      }
+      renderTimeline(); seek(it._start + obj.start + (edge === 'r' ? obj.len - 0.05 : 0.05), true);
+    }
+  };
+  const up = ev => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    dragging = false;
+    mk.style.display = 'none'; showSnap(null);
+    if (!started && role === 'item' && it.kind === 'clip' && !edge && lastClick.id === it.id && performance.now() - lastClick.t < 450) {
+      lastClick = {id: null, t: 0}; renderTimeline(); return openSource(it.src, it);
+    }
+    if (!started && role === 'item') lastClick = {id: it.id, t: performance.now()};
+    if (!started) { if (role === 'item') seek(it._start + 0.01, true); else seek(it._start + (role === 'over' ? it.overlays[k] : it.texts[k]).start + 0.05, true); renderTimeline(); return; }
+    const zone = edge ? null : rowZone(ev);
+    if (role === 'item' && zone === 'over') { mainToOver(it, it._start + (ev.clientX - x0) / pps); refresh(); return; }
+    if (role === 'over' && zone === 'main') { overToMain(it, k, orig, dropIndex(tlX(ev))); refresh(); return; }
+    if (role === 'item' && !edge) {
+      const idx = dropIndex(tlX(ev)); const from = P.items.indexOf(it);
+      P.items.splice(from, 1); P.items.splice(idx > from ? idx - 1 : idx, 0, it);
+    }
+    if (role !== 'item' && !edge) reparent(it, role, k);
+    refresh();
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+// Snapping: edges of other photos/words, clip edges and the red line pull things into place.
+// Within about 12 pixels the edge holds still; keep dragging and it lets go.
+let snapLine = null;
+function snapPoints(role, self) {
+  const pts = [playhead, 0, total];
+  P.items.forEach(o => {
+    pts.push(o._start, o._start + o._dur);
+    (role === 'over' ? o.overlays || [] : o.texts || []).forEach(x => { if (x !== self) pts.push(o._start + x.start, o._start + x.start + x.len); });
+  });
+  return pts;
+}
+function snapTo(t, pts) {
+  const lim = 12 / pps; let best = t, bd = lim;
+  for (const p of pts) { const d = Math.abs(p - t); if (d < bd) { bd = d; best = p; } }
+  showSnap(best !== t ? best : null);
+  return best;
+}
+function showSnap(t) {
+  if (!snapLine) { snapLine = document.createElement('div'); snapLine.id = 'snapLine'; $('#tlInner').appendChild(snapLine); }
+  snapLine.style.display = t === null ? 'none' : 'block';
+  if (t !== null) snapLine.style.left = (t * pps) + 'px';
+}
+function dropIndex(x) {
+  const t = x / pps;
+  for (let i = 0; i < P.items.length; i++) if (t < P.items[i]._start + P.items[i]._dur / 2) return i;
+  return P.items.length;
+}
+// Which row the pointer is on while dragging: 'main', 'over' or null
+function rowZone(ev) {
+  const m = $('#rowMain').getBoundingClientRect(), o = $('#rowOver').getBoundingClientRect();
+  if (ev.clientY >= m.top - 2 && ev.clientY <= m.bottom + 8) return 'main';
+  if (ev.clientY >= o.top - 8 && ev.clientY < m.top - 2) return 'over';
+  return null;
+}
+// A Main piece dragged up becomes an Over piece on the clip it lands on. The clips after it
+// slide over to close the gap. A video on Over plays with no sound (the clip underneath keeps talking).
+function mainToOver(it, t) {
+  const i = P.items.indexOf(it);
+  if (P.items.length < 2) { status('The video needs at least one other piece on Main'); return; }
+  t = Math.max(0, t);
+  let to = P.items.find(o => o !== it && t >= o._start - 1e-6 && t < o._start + o._dur), rel;
+  const len = r1(it._dur);
+  if (to) rel = t - to._start;
+  else { to = P.items[i - 1] || P.items[i + 1]; rel = to === P.items[i - 1] ? Math.max(0, to._dur - len) : 0; }
+  const ov = it.kind === 'clip'
+    ? {src: it.src, in: it.in, len, motion: it.motion || {start: {x: 0, y: 0, w: 1}, end: {x: 0, y: 0, w: 1}}}
+    : {src: it.src, len, motion: it.motion || MOVES.in(), ...(it.live ? {live: true} : {})};
+  ov.start = r1(rel);
+  // words and Over pieces riding on it come along to the new home
+  (it.texts || []).forEach(x => (to.texts = to.texts || []).push({...x, start: r1(rel + x.start)}));
+  (it.overlays || []).forEach(x => to.overlays.push({...x, start: r1(rel + x.start)}));
+  P.items.splice(i, 1);
+  (to.overlays = to.overlays || []).push(ov);
+  sel = {type: 'over', id: to.id, k: to.overlays.length - 1};
+  status('Moved up to the Over row. The clips after it slid over to close the gap.');
+}
+// An Over piece dragged down becomes its own piece on Main, dropped between clips.
+function overToMain(it, k, orig, idx) {
+  const ov = it.overlays[k], n = makeItem(ov.src);
+  if (n.kind === 'clip') { n.in = r1(orig.in || 0); n.out = r1(n.in + orig.len); }
+  else { n.dur = r1(orig.len); if (orig.live) n.live = true; else delete n.live; }
+  if (orig.motion) n.motion = orig.motion;
+  it.overlays.splice(k, 1);
+  P.items.splice(idx, 0, n);
+  sel = {type: 'item', id: n.id};
+  status('Moved down to Main. The clips after it slid over to make room.');
+}
+// an overlay or words moved past its clip now belongs to the clip it starts on
+function reparent(it, role, k) {
+  const list = role === 'over' ? 'overlays' : 'texts';
+  const obj = it[list][k]; const abs = it._start + obj.start;
+  const to = itemAt(Math.max(0, abs)) || P.items[0];
+  if (to === it) return;
+  it[list].splice(k, 1); obj.start = r1(abs - to._start); (to[list] = to[list] || []).push(obj);
+  sel = {type: role, id: to.id, k: to[list].length - 1};
+}
+
+// drag from the library
+document.addEventListener('dragstart', e => {
+  const l = e.target.closest('.lib'); if (l) e.dataTransfer.setData('text/plain', l.dataset.name);
+  const sg = e.target.closest('.song'); if (sg) e.dataTransfer.setData('text/plain', 'song:' + sg.dataset.songname);
+});
+$('#libGrid').addEventListener('click', e => {
+  const row = e.target.closest('.song'); if (!row) return;
+  const n = row.dataset.songname;
+  if (e.target.dataset.listen !== undefined) {
+    if (libPlaying === n) { libAudio.pause(); libPlaying = null; }
+    else { if (playing) togglePlay(false); libAudio.src = songURL(n); libAudio.currentTime = 0; libAudio.volume = 0.8; libAudio.play().catch(() => {}); libPlaying = n; }
+    renderLibrary();
+  } else if (e.target.dataset.usesong !== undefined) useSong(n);
+});
+// the music row takes songs dragged from the Music tab
+['#rowMusic', '#rowMusic2'].forEach((q, row) => {
+  const el = $(q);
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('dropok'); });
+  el.addEventListener('dragleave', () => el.classList.remove('dropok'));
+  el.addEventListener('drop', e => {
+    e.preventDefault(); el.classList.remove('dropok');
+    const d = e.dataTransfer.getData('text/plain'); if (!d.startsWith('song:')) { status('Drag songs from the Music tab here'); return; }
+    if (!MC()) { pushUndo(); P.music = P.music || {volume: 0.85, duck: true}; if (!ensurePieces()) P.music.clips = []; }
+    addPiece(d.slice(5), clamp(tlX(e) / pps, 0, total), row);
+  });
+});
+// Your own videos, photos and songs: drop them on the library (or use the button).
+// Songs go in your music folder (settings.json), so every project can use them.
+const isSong = n => /\.(mp3|m4a|wav|aiff?)$/i.test(n);
+async function addOwnFiles(files) {
+  const ok = [...files].filter(f => /\.(mov|mp4|m4v|heic|jpe?g|png|mp3|m4a|wav|aiff?)$/i.test(f.name));
+  if (!ok.length) { status('Only videos, photos and songs can be added'); return; }
+  let last = '';
+  for (const [i, f] of ok.entries()) {
+    status(`Adding ${f.name} (${i + 1} of ${ok.length})… big videos take a minute`);
+    const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), {method: 'POST', body: f}).then(r => r.json()).catch(() => ({ok: false}));
+    if (!r.ok) { status('Could not add ' + f.name + (r.error ? ': ' + r.error : '')); return; }
+    last = r.name;
+  }
+  LIB = await fetch('/api/library').then(r => r.json()); LIB.videos.forEach(v => VDUR[v.name] = v.dur);
+  try { SONGS = await fetch('/api/songs').then(r => r.json()); } catch (e) {}
+  libTab = isSong(ok[0].name) ? 'music' : /\.(mov|mp4|m4v)$/i.test(ok[0].name) ? 'videos' : 'photos';
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === libTab));
+  $('#search').value = ok[0].name.replace(/\.[^.]+$/, ''); renderLibrary();
+  status(`Added ${ok.length} file${ok.length > 1 ? 's' : ''}. They're in the library now.`);
+}
+const libPanel = $('#libGrid').parentElement;
+libPanel.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); libPanel.classList.add('dropfiles'); } });
+libPanel.addEventListener('dragleave', e => { if (!libPanel.contains(e.relatedTarget)) libPanel.classList.remove('dropfiles'); });
+libPanel.addEventListener('drop', e => { if (e.dataTransfer.files.length) { e.preventDefault(); libPanel.classList.remove('dropfiles'); addOwnFiles(e.dataTransfer.files); } });
+$('#fileIn').onchange = e => { addOwnFiles(e.target.files); e.target.value = ''; };
+{ const b = document.createElement('button'); b.className = 'mini addown'; b.textContent = '+ Add your own videos, photos or music'; b.onclick = () => $('#fileIn').click(); $('#libHint').after(b); }
+for (const rowId of ['#rowMain', '#rowOver']) {
+  const row = $(rowId);
+  row.addEventListener('dragover', e => {
+    e.preventDefault(); row.classList.add('dropok');
+    const mk = $('#dropMark');
+    mk.style.display = 'block'; mk.style.top = row.offsetTop + 'px'; mk.style.height = row.offsetHeight + 'px';
+    mk.style.left = (rowId === '#rowMain' ? ((i => i < P.items.length ? P.items[i]._start : total)(dropIndex(tlX(e)))) * pps : tlX(e)) + 'px';
+  });
+  row.addEventListener('dragleave', () => { row.classList.remove('dropok'); $('#dropMark').style.display = 'none'; });
+  row.addEventListener('drop', e => {
+    e.preventDefault(); row.classList.remove('dropok'); $('#dropMark').style.display = 'none';
+    const name = e.dataTransfer.getData('text/plain'); if (!name) return;
+    if (name.startsWith('song:')) { status('Drop songs on the Music row'); return; }
+    if (rowId === '#rowMain') {
+      const idx = dropIndex(tlX(e));
+      commit(() => { const it = makeItem(name); P.items.splice(idx, 0, it); sel = {type: 'item', id: it.id}; });
+    } else {
+      const t = clamp(tlX(e) / pps, 0, total); const it = itemAt(t); if (!it) return;
+      // a video on the Over row plays with no sound while the clip's talking keeps going (2026-12-03)
+      const add = isPhoto(name) ? {motion: MOVES.in(), ...(liveFits(name) ? {live: true, len: liveLen(name)} : {len: 4})} : {in: 0, len: 3, motion: {start: {x: 0, y: 0, w: 1}, end: {x: 0, y: 0, w: 1}}};
+      commit(() => { (it.overlays = it.overlays || []).push({src: name, start: r1(t - it._start), ...add}); sel = {type: 'over', id: it.id, k: it.overlays.length - 1}; });
+    }
+  });
+}
+$('#libGrid').addEventListener('dblclick', e => {
+  const l = e.target.closest('.lib'); if (!l) return;
+  if (!isPhoto(l.dataset.name)) return openSource(l.dataset.name, null);
+  const cur = sel && findItem(sel.id); const idx = cur ? P.items.indexOf(cur) + 1 : P.items.length;
+  commit(() => { const it = makeItem(l.dataset.name); P.items.splice(idx, 0, it); sel = {type: 'item', id: it.id}; });
+  seek(findItem(sel.id)._start + 0.01); keepPlayheadVisible();
+});
+
+/* ---------- preview player ---------- */
+const stage = $('#stage'), layerMain = $('#layerMain'), layerOver = $('#layerOver'), layerText = $('#layerText');
+// Animated titles from Final Cut (editor/titles.js): their look, fonts, and the ones on screen now.
+const isAnim = tx => !!(window.TITLE_STYLES && TITLE_STYLES[tx.type]);
+const animEls = new Map(), textPlain = document.createElement('div'); layerText.appendChild(textPlain);
+if (window.titleCSS) { const st = document.createElement('style'); st.textContent = titleCSS('/fonts/'); document.head.appendChild(st); }
+const liveURL = n => '/media/preview/' + encodeURIComponent(LIVE[n].clip.replace(/\.[^.]+$/, '')) + '.live.mp4';
+const hasLive = o => !!(o.live && LIVE[o.src]);
+// Rule (2026-12-02): a Live clip plays at its own length, up to 3 s; shorter than 2 s, use the still
+const liveFits = n => !!(LIVE[n] && LIVE[n].dur >= 2);
+const liveLen = n => r1(Math.min(LIVE[n].dur, 3));
+// a video inside the same zoom canvas photos use (tall videos sit on a blurred copy)
+function videoCanvas(bgURL) {
+  const wrap = document.createElement('div'); wrap.className = 'pwrap';
+  const c = document.createElement('div'); c.className = 'pcanvas';
+  const bg = document.createElement('div'); bg.className = 'bg'; if (bgURL) bg.style.backgroundImage = `url('${bgURL}')`;
+  const v = document.createElement('video'); v.preload = 'auto'; v.playsInline = true;
+  v.addEventListener('loadedmetadata', () => { const cover = v.videoWidth / v.videoHeight >= 1.2; v.className = cover ? 'cover' : 'fit'; bg.style.display = cover ? 'none' : 'block'; if (P) renderFrame(); });
+  c.append(bg, v); wrap.appendChild(c); wrap._c = c; wrap._v = v; wrap._bg = bg; v._wrap = wrap;
+  return wrap;
+}
+const vids = [0, 1, 2].map(() => {  // three: the clip going out, the one coming in, and the next one getting ready
+   const w = videoCanvas(); w.style.opacity = 0; layerMain.appendChild(w); return w._v; });
+// the preview can play a clip louder than 100% through a volume booster
+let actx = null;
+function setVol(v, vol) {
+  try {
+    if (!actx) actx = new AudioContext();
+    if (!v._gain) { const src = actx.createMediaElementSource(v); v._gain = actx.createGain(); src.connect(v._gain).connect(actx.destination); }
+    if (actx.state === 'suspended') actx.resume();
+    v.volume = 1; v._gain.gain.value = vol;
+  } catch (e) { v.volume = clamp(vol, 0, 1); }
+}
+// a Live Photo clip plays at real speed (like on the phone), then holds its last frame while the move goes on
+function syncLive(v, lt, d, cd) {
+  const want = Math.min(lt, cd - 0.05);
+  v.muted = true; v.playbackRate = 1;
+  if (playing && want < cd - 0.06) { if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - want) > 0.3) v.currentTime = want; }
+  else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > 0.04) v.currentTime = want; }
+}
+function overVidEl(src) {  // a video on the Over row: no sound, same move box as photos
+  const wrap = document.createElement('div'); wrap.className = 'pwrap';
+  const c = document.createElement('div'); c.className = 'pcanvas';
+  const v = document.createElement('video'); v.className = 'livev'; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = prevURL(src);
+  c.appendChild(v); wrap.appendChild(c); wrap._c = c; wrap._v = v; return wrap;
+}
+function mediaEl(src, live) {
+  if (!isPhoto(src)) return overVidEl(src);
+  const w = photoCanvas(src);
+  if (!live) return w;
+  const v = document.createElement('video'); v.className = 'livev'; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = liveURL(src);
+  w._c.appendChild(v); w._v = v; return w;
+}
+const photoEls = new Map(), overEls = new Map();
+
+function photoCanvas(src) {
+  const wrap = document.createElement('div'); wrap.className = 'pwrap';
+  const c = document.createElement('div'); c.className = 'pcanvas';
+  const bg = document.createElement('div'); bg.className = 'bg'; bg.style.backgroundImage = `url('${photoURL(src)}')`;
+  const img = new Image(); img.src = photoURL(src);
+  img.onload = () => { ASPECT[src] = img.naturalWidth / img.naturalHeight; fitCanvas(c, src); if (P) renderFrame(); };
+  c.append(bg, img); wrap.appendChild(c); wrap._c = c;
+  if (ASPECT[src]) fitCanvas(c, src);
+  return wrap;
+}
+// Shapes (2026-12-04): Wide 16:9, Tall 9:16 (phones), Square 1:1. Words are laid out on a frame 1920 wide for Wide
+// and 1280 wide for the others, then scaled, so they stay big enough on a phone. edits/render.py uses the same rules.
+const SHAPES = {wide: {ar: 16 / 9, name: 'Wide'}, tall: {ar: 9 / 16, name: 'Tall'}, square: {ar: 1, name: 'Square'}};
+const shapeOf = () => (P && SHAPES[P.shape]) ? P.shape : 'wide';
+const frameAR = () => SHAPES[shapeOf()].ar;
+const designW = () => frameAR() >= 1.5 ? 1920 : 1280;
+// Fill the frame (crop, centered on the piece's focus) unless the picture is much narrower than the frame;
+// then show all of it on a blurred copy. A piece's "fit" ("fill" or "whole") overrides the rule.
+function fills(ar, obj) { return obj && obj.fit ? obj.fit === 'fill' : ar >= frameAR() * 0.675; }
+function frameFit(c, obj, ar) {
+  const m = c.querySelector('img') || c.querySelector('video'); if (!m) return;
+  ar = ar || (m.videoWidth ? m.videoWidth / m.videoHeight : m.naturalWidth ? m.naturalWidth / m.naturalHeight : 16 / 9);
+  const cover = fills(ar, obj), f = (obj && obj.focus) || {}, pos = `${(f.x ?? 0.5) * 100}% ${(f.y ?? 0.5) * 100}%`;
+  if (m.className !== 'livev') m.className = cover ? 'cover' : 'fit';
+  c.querySelectorAll('img, video').forEach(e => e.style.objectPosition = pos);
+  const bg = c.querySelector('.bg'); if (bg) bg.style.display = cover ? 'none' : 'block';
+}
+function applyShape() {
+  const sh = shapeOf(), dw = designW(), dh = Math.round(dw / frameAR());
+  if (stage.dataset.shape !== sh) {
+    stage.dataset.shape = sh; stage.style.aspectRatio = String(frameAR());
+    $('#mCanvasWrap').style.aspectRatio = String(frameAR());
+    layerText.style.setProperty('--dw', dw + 'px'); layerText.style.setProperty('--dh', dh + 'px');
+    document.querySelectorAll('#shapeBar button').forEach(b => b.classList.toggle('on', b.dataset.shape === sh));
+  }
+  return dw;
+}
+function fitCanvas(c, src) {  // same rule as the finished video: wide photos fill, tall ones sit on a blur
+  const cover = (ASPECT[src] || 1.5) >= 1.2;
+  c.querySelector('img').className = cover ? 'cover' : 'fit';
+  c.querySelector('.bg').style.display = cover ? 'none' : 'block';
+}
+function applyMotion(c, m, p) {
+  const a = m.start, b = m.end, q = clamp(p, 0, 1);
+  const x = a.x + (b.x - a.x) * q, y = a.y + (b.y - a.y) * q, w = a.w + (b.w - a.w) * q, s = 1 / w;
+  c.style.transform = `translate(${-x * s * 100}%, ${-y * s * 100}%) scale(${s})`;
+}
+// avoid: a player (or a set of players) in use this frame, which must not be taken for another clip
+function getVideo(it, avoid) {
+  const busy = v => avoid instanceof Set ? avoid.has(v) : v === avoid;
+  let v = vids.find(v => v._id === it.id);
+  if (!v) {
+    v = vids.find(v => !busy(v) && !v._id) || vids.find(v => !busy(v)) || vids[0];
+    v._id = it.id;
+    const url = prevURL(it.src);
+    if (!v.src.endsWith(url)) { v.src = url; v._wrap._bg.style.backgroundImage = `url('${thumbURL(it.src)}')`; }
+  }
+  return v;
+}
+let activeV = null, activeIt = null;
+// Keep a playing video in step with the red line. The Mac app (Safari's engine) takes about a third
+// of a second to get a video going. Jumping a late video to the right spot cancels its start, so it stuttered in steps.
+// Now: never jump while it's starting, and start the next clip that much early (startLag learns how long it takes here).
+let startLag = 0.25;
+function runVideo(v, want) {
+  if (v.paused && !v._starting) {
+    v._starting = true; const t0 = performance.now();
+    v.play().then(() => { v._starting = false; startLag = clamp(startLag * 0.7 + (performance.now() - t0) / 1000 * 0.3, 0.05, 0.6); },
+                  e => { v._starting = false;
+                         // Safari refused to start a clip with sound (no fresh click). Play it silent rather than freeze.
+                         if (e && e.name === 'NotAllowedError' && !v.muted) { v.muted = true; v._forcedMute = true; } });
+  }
+  // Only a big gap gets a jump. Small ones are left alone: the red line follows the clip on screen anyway, and changing
+  // the speed to catch up made Safari stall for a moment (tested 2026-12-04).
+  if (!v._starting && !v.seeking && Math.abs(want - v.currentTime) > 1) v.currentTime = want;
+}
+// While the clip on screen is still starting or finding its spot, the red line (and music) wait for it, up to 1.5 s
+// (videoWait and waitedFor are declared at the top)
+function renderFrame() {
+  if (!P) return;
+  activeIt = null;
+  const W = stage.clientWidth; layerText.style.transform = `scale(${W / applyShape()})`;
+  const t = playhead, i0 = P.items.indexOf(itemAt(t)), it = P.items[i0];
+  const shown = new Set();
+  // overlapping transitions: the earlier item stays under (or beside) the later one while they overlap
+  const prev = i0 > 0 && OVERLAP.has(P.items[i0 - 1].transition) && t < it._start + P.items[i0 - 1]._x ? P.items[i0 - 1] : null;
+  let black = 0, prevV = null;
+  const show = (item, opacity, isActive) => {
+    const lt = t - item._start; let wrap = null;
+    if (item.kind === 'clip') {
+      // the incoming clip must not grab the player the outgoing clip is using this frame
+      const v = getVideo(item, isActive ? prevV : activeV); shown.add(v); if (!isActive) prevV = v;
+      v._wrap.style.opacity = opacity; v._wrap.style.zIndex = isActive ? 2 : 1; resetMove(v._wrap); applyColor(v._wrap, item.color);
+      applyMotion(v._wrap._c, item.motion || MOVES.still(), lt / item._dur); frameFit(v._wrap._c, item);
+      // Near the end of the source video (a clip that runs to its last frame, or one still showing while it slides or
+      // fades into the next piece), hold the last frame. Telling an ended video to play starts it over from the top:
+      // that was the jump back at the end of a clip.
+      const end = (v.duration || Infinity) - 0.05, st = Math.min(item.in + lt, end);
+      wrap = v._wrap;
+      if (isActive) { activeV = v; activeIt = item; v.muted = !!v._forcedMute; setVol(v, item.volume ?? 1); } else v.muted = true;
+      if (playing && st < end) runVideo(v, st);
+      else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - st) > 0.02) v.currentTime = st; }
+    } else {
+      let el = photoEls.get(item.id); const key = item.src + (hasLive(item) ? ':live' : '');
+      if (!el || el._src !== key) { el?.remove(); el = mediaEl(item.src, hasLive(item)); el._src = key; photoEls.set(item.id, el); layerMain.appendChild(el); }
+      shown.add(el); el.style.opacity = opacity; el.style.zIndex = isActive ? 2 : 1; resetMove(el); applyColor(el, item.color);
+      applyMotion(el._c, item.motion || MOVES.still(), lt / item._dur); frameFit(el._c, item, ASPECT[item.src]);
+      if (el._v) syncLive(el._v, lt, item._dur, LIVE[item.src].dur);
+      wrap = el;
+    }
+    return wrap;
+  };
+  let white = 0;
+  if (it) {
+    if (prev) {
+      const p = clamp((t - it._start) / prev._x, 0, 1), kind = prev.transition;
+      const a = show(prev, 1, false), b = show(it, kind === 'crossfade' || kind === 'zoom' ? p : 1, true);
+      if (kind === 'white') { b.style.opacity = p < 0.5 ? 0 : 1; white = p < 0.5 ? p * 2 : 2 - p * 2; }
+      else if (kind === 'slideleft') { a.style.transform = `translateX(${-p * 100}%)`; b.style.transform = `translateX(${(1 - p) * 100}%)`; }
+      else if (kind === 'slideright') { a.style.transform = `translateX(${p * 100}%)`; b.style.transform = `translateX(${-(1 - p) * 100}%)`; }
+      else if (kind === 'wipe') b.style.clipPath = `inset(0 0 0 ${(1 - p) * 100}%)`;
+      else if (kind === 'circle') b.style.clipPath = `circle(${p * 75}% at 50% 50%)`;
+      else if (kind === 'zoom') a.style.transform = `scale(${1 + p * 0.6})`;
+    }
+    else show(it, 1, true);
+    const lt = t - it._start, fi = effFadeIn(i0), fo = effFadeOut(i0);
+    if (fi && lt < fi) black = 1 - lt / fi;
+    if (fo && lt > it._dur - fo) black = Math.max(black, (lt - (it._dur - fo)) / fo);
+    // preload the next clip
+    const nx = P.items[i0 + 1];
+    // (never with a player that's on screen: during a blend, taking one rewound it and flashed the wrong clip)
+    if (nx && nx.kind === 'clip' && nx._start - t < 2.5 && (vids.some(v => v._id === nx.id) || vids.some(v => !shown.has(v)))) {
+      const v = getVideo(nx, shown), rem = nx._start - t;
+      if (!shown.has(v)) {
+        v.muted = true;
+        // start it a moment early (still hidden), so it's already moving when its turn comes
+        if (playing && rem < startLag) { if (v.paused) { const at = Math.max(0, nx.in - rem); if (Math.abs(v.currentTime - at) > 0.05) v.currentTime = at; runVideo(v, at); } }
+        else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - nx.in) > 0.05) v.currentTime = nx.in; }
+      }
+    }
+  }
+  vids.forEach(v => { if (!shown.has(v)) { v._wrap.style.opacity = 0; if (!v.paused) v.pause(); } });
+  photoEls.forEach(el => { if (!shown.has(el)) { el.style.opacity = 0; if (el._v && !el._v.paused) el._v.pause(); } });
+  $('#black').style.opacity = clamp(black, 0, 1);
+  $('#white').style.opacity = clamp(white, 0, 1);
+  // photos over clips
+  const liveOver = new Set();
+  P.items.forEach(item => (item.overlays || []).forEach((ov, k) => {
+    const a = item._start + ov.start;
+    if (t < a - 2 || t >= a + ov.len) return;
+    const key = item.id + ':' + k + ':' + ov.src + (hasLive(ov) ? ':live' : ''); liveOver.add(key);
+    let el = overEls.get(key);
+    if (!el) { el = mediaEl(ov.src, hasLive(ov)); overEls.set(key, el); layerOver.appendChild(el); }
+    // load it 2 s early, hidden and cued, so back-to-back pieces join with no flash of the clip underneath
+    if (t < a) { el.style.display = 'none'; if (el._v) { if (!el._v.paused) el._v.pause(); const cue = isPhoto(ov.src) ? 0 : (ov.in || 0); if (Math.abs(el._v.currentTime - cue) > 0.05) el._v.currentTime = cue; } return; }
+    el.style.display = 'block'; applyMotion(el._c, ov.motion || MOVES.in(), (t - a) / ov.len); frameFit(el._c, ov, isPhoto(ov.src) ? ASPECT[ov.src] : 0); applyColor(el, ov.color);
+    if (el._v) { if (isPhoto(ov.src)) syncLive(el._v, t - a, ov.len, LIVE[ov.src].dur); else syncLive(el._v, (ov.in || 0) + t - a, ov.len, 1e9); }
+  }));
+  overEls.forEach((el, key) => { if (!liveOver.has(key)) { el.style.display = 'none'; if (el._v && !el._v.paused) el._v.pause(); } });
+  // words (animated Final Cut titles are kept between frames and posed; the rest are redrawn)
+  let html = ''; const liveAnim = new Set();
+  P.items.forEach(item => (item.texts || []).forEach(tx => {
+    const a = item._start + tx.start;
+    if (t < a || t >= a + tx.len) return;
+    if (isAnim(tx)) {
+      const key = [tx.type, tx.a, tx.b, tx.c, tx.len, a].join('|'); liveAnim.add(key);
+      let A = animEls.get(key);
+      if (!A) { const el = document.createElement('div'); layerText.appendChild(el); A = {el, pose: buildTitle(el, tx)}; animEls.set(key, A); }
+      A.pose(t - a); return;
+    }
+    const op = clamp(Math.min((t - a) / 0.4, (a + tx.len - t) / 0.4), 0, 1);
+    html += `<div class="t" style="opacity:${op}">${textHTML(tx)}</div>`;
+  }));
+  animEls.forEach((A, key) => { if (!liveAnim.has(key)) { A.el.remove(); animEls.delete(key); } });
+  if (textPlain.innerHTML !== html) textPlain.innerHTML = html;
+  // music: the song for this part of the timeline
+  if (MC()) { songAudio.forEach(a => { if (!a.paused) a.pause(); }); playPieces(t, it); placePlayhead(); return; }
+  const sp = songSpans(); let cur = null;
+  sp.forEach(s => { if (s.start <= t) cur = s; });
+  songAudio.forEach((a, name) => { if (!cur || name !== cur.name) { if (!a.paused) a.pause(); } });
+  if (cur) {
+    const a = songAudio.get(cur.name);
+    if (a && a.src) {
+      const edge = Math.min(1, t / 1.5, (total - t) / (cur.endOn ? 0.3 : 4));  // fades in at the start, out over the last 4 s (a song that ends by itself: a tiny fade)
+      a.volume = it ? clamp(musicLevel(it) * clamp(edge, 0, 1), 0, 1) : 0;
+      const d = a.duration || 1e9, want = cur.endOn ? Math.max(0, d - (cur.end - cur.start)) + (t - cur.start) : (t - cur.start) % d;
+      musicSync(a, want);
+    } else audioFor(cur.name);
+  }
+  placePlayhead();
+}
+function textHTML(tx) {
+  const a = esc(tx.a), b = esc(tx.b), c = esc(tx.c);
+  if (tx.type === 'title') return `<div class="shade"></div><div class="open"><div class="kick">${a}</div><h1>${b}</h1><div class="sub">${c}</div></div>`;
+  if (tx.type === 'banner') return `<div class="sec"><span class="tag">${a}</span>${b ? `<span class="s2">${b}</span>` : ''}</div>`;
+  if (tx.type === 'next') return `<div class="next"><div class="card2"><small>UP NEXT</small><b>${a}</b><i>${b}</i></div></div>`;
+  return `<div class="cap"><div class="bar"></div><div class="tt">${a}${b ? `<b>${b}</b>` : ''}</div></div>`;
+}
+function seek(t, noScroll) { playhead = clamp(t, 0, Math.max(0, total - 0.001)); renderFrame(); if (!noScroll) keepPlayheadVisible(); }
+let last = 0;
+function tick(now) {
+  if (!playing) return;
+  const dt = (now - last) / 1000; last = now;
+  // While a clip plays, the playhead follows the video itself, so the two never drift apart
+  // (drifting made the editor jump the video back every second or so: a little hitch, worst in the Mac app).
+  const v = activeV, it = activeIt;
+  videoWait = !!(it && v && itemAt(playhead) === it && (v._starting || v.seeking || v.readyState < 3) && waitedFor < 1.5);
+  waitedFor = videoWait ? waitedFor + dt : 0;
+  if (videoWait) { /* hold the red line */ }
+  else if (it && v && !v.paused && !v.seeking && v.readyState >= 3 && itemAt(playhead) === it) {
+    const vt = it._start + (v.currentTime - it.in);
+    playhead = Math.abs(vt - (playhead + dt)) < 0.5 ? Math.max(vt, playhead) : playhead + dt;
+  } else playhead += dt;
+  if (musicLead) { playhead += musicLead; musicLead = 0; }  // the music was ahead: catch up to it
+  if (playhead >= total) { playhead = total - 0.001; togglePlay(false); }
+  renderFrame(); keepPlayheadVisible(); logFrame(dt);
+  requestAnimationFrame(tick);
+}
+// Playback recorder: while a video plays, note what each player is doing, so hitches in the Mac app can be found
+// (it uses Safari's engine, which acts differently from Chrome). Sent to the editor's log when playback stops.
+// Off unless turned on for testing: localStorage.playlog = '1' in the editor's page.
+const PLAYLOG_ON = (() => { try { return localStorage.getItem('playlog') === '1'; } catch (e) { return false; } })();
+let playLog = null;
+function logEvt(kind, el) { if (playLog && playLog.ev.length < 4000) playLog.ev.push([+(performance.now() - playLog.t0).toFixed(0), +playhead.toFixed(2), kind, el._id || el._song || '?', +el.currentTime.toFixed(2)]); }
+for (const v of vids) for (const k of ['seeking', 'waiting', 'stalled', 'pause', 'play', 'playing']) v.addEventListener(k, () => logEvt(k, v));
+function logFrame(dt) {
+  if (!playLog || playLog.fr.length > 20000) return;
+  playLog.fr.push([+(performance.now() - playLog.t0).toFixed(0), +playhead.toFixed(3), activeIt && activeIt.id, videoWait ? 1 : 0,
+    vids.map(v => [v._id || '', +v.currentTime.toFixed(3), v.paused ? 1 : 0, v.seeking ? 1 : 0, v.readyState, +(+v._wrap.style.opacity || 0).toFixed(2), v.muted ? 1 : 0])]);
+}
+function togglePlay(on = !playing) {
+  if (on && !playing && PLAYLOG_ON) playLog = { when: new Date().toISOString(), ua: navigator.userAgent, from: playhead, t0: performance.now(), ev: [], fr: [] };
+  if (!on && playing && playLog) { fetch('/api/playlog', { method: 'POST', body: JSON.stringify(playLog) }).catch(() => {}); playLog = null; }
+  playing = on; $('#playBtn').textContent = playing ? '❚❚' : '▶';
+  if (playing && libPlaying) { libAudio.pause(); libPlaying = null; if (libTab === 'music') renderLibrary(); }
+  if (playing) { if (playhead >= total - 0.05) playhead = 0; last = performance.now(); requestAnimationFrame(tick); }
+  if (playing) unlockVideos();
+  renderFrame();
+}
+
+// Safari (and the Mac app) only lets a video with sound start if a person just pressed something, and only for the
+// video started in that moment. So when they press play, start and stop every waiting video once, which unlocks them all.
+function unlockVideos() {
+  for (const v of vids) {
+    if (!v.paused || v._unlocked) continue;
+    const t = v.currentTime, m = v.muted;
+    v.muted = false; v._unlocked = true;
+    v.play().then(() => { if (!playing || v !== activeV) { v.pause(); v.currentTime = t; } v.muted = m; },
+                  () => { v._unlocked = false; v.muted = m; });
+  }
+}
+
+/* ---------- inspector ---------- */
+let inspTimer = null;
+function renderInspectorSoon() { clearTimeout(inspTimer); inspTimer = setTimeout(renderInspector, 0); }
+function renderInspector() {
+  const el = $('#inspector');
+  const it = sel && findItem(sel.id);
+  if (!it) { sel = null; return renderProjectPanel(el); }
+  if (sel.type === 'mclip') return renderPiecePanel(el);
+  if (sel.type === 'song') return renderSongPanel(el, it);
+  if (sel.type === 'over') return renderOverPanel(el, it);
+  const isClip = it.kind === 'clip';
+  let h = head(it.src.replace(/\.[^.]+$/, ''), isClip
+    ? 'Double-click the clip on the timeline to pick the part you want, or to zoom and move the picture. Drag its ends on the timeline to trim.'
+    : 'Double-click the photo on the timeline to zoom and slowly move the picture.') +
+    `<div class="sub">${isClip ? 'Video clip' : 'Photo'} · ${it._dur.toFixed(1)} s</div>`;
+  if (!isClip) {
+    h += field('How long', `<input type="number" step="0.1" min="0.5" data-f="dur" value="${it.dur}"> s`);
+    if (LIVE[it.src]) h += field('Live Photo clip', `<input type="checkbox" data-live${it.live ? ' checked' : ''}>${tip(`Plays the photo's ${LIVE[it.src].dur.toFixed(1)} s moving clip instead of the still${LIVE[it.src].dur < 2 ? ' (it\'s short, so the still may look better)' : ''}. Turning it on sets the time to fit the clip.`)}`);
+  }
+  let snd = '';
+  if (isClip) snd += field('Clip sound', `<input type="range" min="0" max="3" step="0.05" data-f="volume" value="${it.volume ?? 1}"><span>${Math.round((it.volume ?? 1) * 100)}%</span>`);
+  snd += field('Music here', `<input type="range" min="0" max="1.5" step="0.05" data-f="music" value="${it.music ?? 1}"><span>${Math.round((it.music ?? 1) * 100)}%</span>`);
+  if (!MC()) snd += field('New song here', `<select data-song>${songOptions(it.song || '', 'Keep the same song')}</select>`);
+  h += sect('sound', '🔊 Sound', snd, {open: SECT.sound ?? true, tipText: '"Music here" makes the music louder or quieter during just this piece. 0% makes it silent here.'});
+  let fd = field('Fade in', `<input type="number" step="0.1" min="0" max="5" data-f="fade_in" value="${it.fade_in || 0}"> s`) +
+    field('Fade out', `<input type="number" step="0.1" min="0" max="5" data-f="fade_out" value="${it.fade_out || 0}"> s`) +
+    field('Into the next', `<select data-f="transition">${TRANS.map(([v, l]) => `<option value="${v}"${it.transition === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`);
+  if (it.transition !== 'cut') fd += field('Length', `<input type="number" step="0.1" min="0.2" max="3" data-f="trans_len" value="${it.trans_len}"> s`);
+  const fadeOn = it.fade_in || it.fade_out || (it.transition && it.transition !== 'cut');
+  h += sect('fades', 'Fades and transitions' + (fadeOn ? '<span class="dot"></span>' : ''), fd, {tipText: 'Fades go to and from black. You can also drag the small white tabs at the top corners of a clip on the timeline.'});
+  h += colorGroup(it.color, 'item');
+  let w = '';
+  (it.texts || []).forEach((tx, k) => {
+    const s = sel.type === 'text' && sel.k === k;
+    w += `<div class="card${s ? ' sel' : ''}" data-tk="${k}">
+      <div class="row2"><select data-t="type">${[['caption', 'Caption'], ['banner', 'Section banner'], ['title', 'Title card'], ['next', 'Up next card'], ...Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => [v, '✨ ' + st.label])].map(([v, l]) => `<option value="${v}"${tx.type === v ? ' selected' : ''}>${l}</option>`).join('')}</select><span class="grow"></span><button class="mini" data-del-text="${k}">Remove</button></div>
+      ${isAnim(tx) ? TITLE_STYLES[tx.type].fields.map((f, n) => `<div class="row2"><input type="text" data-t="${'abc'[n]}" value="${esc(tx['abc'[n]])}" placeholder="${esc(f)}"></div>`).join('') : `
+      <div class="row2"><input type="text" data-t="a" value="${esc(tx.a)}" placeholder="${tx.type === 'title' ? 'Small yellow line' : 'Main words'}"></div>
+      <div class="row2"><input type="text" data-t="b" value="${esc(tx.b)}" placeholder="${tx.type === 'caption' ? 'Second line (yellow, optional)' : tx.type === 'title' ? 'BIG WORD' : 'Small line (optional)'}"></div>
+      ${tx.type === 'title' ? `<div class="row2"><input type="text" data-t="c" value="${esc(tx.c)}" placeholder="Bottom line"></div>` : ''}`}
+      <div class="row2">Shows at <input type="number" step="0.1" data-t="start" value="${tx.start}"> for <input type="number" step="0.1" min="0.5" data-t="len" value="${tx.len}"> s</div></div>`;
+  });
+  w += `<div class="row2"><select class="mini" data-add-any><option value="">+ Add words…</option><option value="caption">Caption</option><option value="banner">Section banner</option><option value="title">Title card</option><option value="next">Up next card</option>${Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => `<option value="anim:${v}">✨ ${esc(st.label)}</option>`).join('')}</select></div>`;
+  const nT = (it.texts || []).length;
+  h += sect('words', 'Words on screen', w, {open: sel.type === 'text' || (SECT.words ?? false), extra: nT || '', tipText: 'Captions, banners and titles that show over this piece. New words start at the red line.'});
+  el.innerHTML = h;
+  if (sel.type !== 'item') el.querySelector(`.card.sel`)?.scrollIntoView({block: 'nearest'});
+}
+function renderOverPanel(el, it) {
+  const k = sel.k, ov = it.overlays && it.overlays[k];
+  if (!ov) { sel = {type: 'item', id: it.id}; return renderInspector(); }
+  let h = head(ov.src.replace(/\.[^.]+$/, ''), 'This covers part of the clip under it while that clip\'s sound keeps going. Double-click it on the timeline to zoom and move the picture.') +
+    `<div class="sub">On top of ${esc(it.src.replace(/\.[^.]+$/, ''))}</div><div class="card plain" data-ok="${k}">` +
+    field('Shows at', `<input type="number" step="0.1" data-o="start" value="${ov.start}"> s`) +
+    field('For', `<input type="number" step="0.1" min="0.5" data-o="len" value="${ov.len}"> s`) +
+    (isPhoto(ov.src) ? '' : field('Starts in video', `<input type="number" step="0.1" min="0" data-o="in" value="${ov.in || 0}"> s`)) +
+    (LIVE[ov.src] ? field('Live Photo clip', `<input type="checkbox" data-olive${ov.live ? ' checked' : ''}>`) : '') +
+    `<div class="pair"><button data-motion-over="${k}">${MICON} Move the picture</button><button data-del-over="${k}">Remove</button></div></div>`;
+  h += colorGroup(ov.color, 'over');
+  el.innerHTML = h;
+}
+const pct = v => Math.round(v * 100) + '%';
+function slider(attr, val, max) { return `<input type="range" min="0" max="${max}" step="0.05" ${attr} value="${val}"><span>${pct(val)}</span>`; }
+function renderSongPanel(el, it) {
+  const sp = spanAt(it._start), owner = sp.owner;
+  el.innerHTML = head('♪ ' + songShort(sp.name)) + `<div class="sub">${fmt(sp.start)} to ${fmt(sp.end)}</div>
+    ${field('Song', `<select data-sname>${songOptions(sp.name, owner ? 'Keep the song before' : 'No music')}</select>`)}
+    ${field('Volume', slider('data-sv', owner ? (owner.song_vol ?? 1) : (P.music.track_vol ?? 1), 2))}
+    ${owner && sp.end >= total - 1e-6 ? field('End on its ending', `<input type="checkbox" data-send${owner.song_end ? ' checked' : ''}>${tip('The song starts partway in, so its real ending lands right as the video ends.')}`) : ''}
+    ${field('Music here', slider('data-f="music"', it.music ?? 1, 1.5))}` + musicSect();
+}
+const resetMove = w => { if (w.style.transform) w.style.transform = ''; if (w.style.clipPath) w.style.clipPath = ''; };
+function colorGroup(c, target) {
+  c = c || {};
+  const sl = (k, label, lo, hi) => field(label, `<input type="range" min="-1" max="1" step="0.05" data-col="${k}" value="${c[k] || 0}" title="${lo} ↔ ${hi}"><span>${Math.round((c[k] || 0) * 100)}</span>`);
+  return sect('color', 'Color' + (hasColor(c) ? '<span class="dot"></span>' : ''),
+    sl('b', 'Brightness', 'darker', 'brighter') + sl('c', 'Contrast', 'softer', 'punchier') + sl('w', 'Warmth', 'cooler', 'warmer') + sl('s', 'Color', 'gray', 'bold') +
+    `<div class="pair"><button class="primary" data-cauto>✨ Auto fix</button><button data-cclear>Back to normal</button></div>` +
+    (target === 'item' ? `<div class="links"><button class="link" data-ccopy="near">Copy this look to the pieces next to it</button><button class="link" data-ccopy="day">Copy this look to this whole day</button></div>` : ''),
+    {tipText: 'Auto fix evens out a dark or washed-out picture. Slide anything back to 0 to undo just that part.'});
+}
+const dayOf = src => { const x = LIB.videos.find(v => v.name === src) || LIB.photos.find(v => v.name === src); return x && x.when ? x.when.slice(0, 5) : null; };
+function dragFade(e, it, which) {
+  e.preventDefault(); e.stopPropagation(); pushUndo(); dragging = true;
+  const x0 = e.clientX, key = which === 'in' ? 'fade_in' : 'fade_out', orig = it[key] || 0;
+  const move = ev => {
+    const dt = (ev.clientX - x0) / pps * (which === 'in' ? 1 : -1);
+    it[key] = r1(clamp(orig + dt, 0, Math.min(5, it._dur / 2)));
+    if (it[key] < 0.1) it[key] = 0;
+    renderTimeline(); seek(which === 'in' ? it._start + 0.01 : it._start + it._dur - Math.max(0.05, it[key] / 2), true);
+    status(`Fade ${which === 'in' ? 'in from' : 'out to'} black: ${it[key].toFixed(1)} s`);
+  };
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); dragging = false; sel = {type: 'item', id: it.id}; refresh(); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}
+function field(label, inner) { return `<div class="field"><label>${label}</label>${inner}</div>`; }
+function renderProjectPanel(el) {
+  el.innerHTML = head(P.title || NAME) + `<div class="sub">${P.items.length} pieces · ${fmtShort(total)} long</div>` +
+    briefSect() +
+    sect('start', 'How the editor works', `<ul class="howto">
+      <li>Drag from the library onto the timeline to add.</li>
+      <li>Drag clips to reorder. Drag their ends to trim.</li>
+      <li>Click a clip to change its sound, fades, color and words.</li>
+      <li>Double-click a clip to pick the part or move the picture.</li>
+      <li>Space plays. B splits. Delete removes. ⌘Z undoes.</li>
+      <li>Ask Claude to make changes for you.</li></ul>
+      <button class="wide" data-tour>Show me around</button>`) +
+    musicSect();
+}
+// The brief: what this video is for. Claude fills it in when you start and reads it before every change (2026-12-04).
+const BRIEF = [['for', 'What it\'s for', 'Like: a recap of our lake week for the family'], ['who', 'Who will watch', 'Like: grandparents, our kids'],
+  ['length', 'How long', 'Like: about 3 minutes'], ['feel', 'The feel', 'Like: warm and fun, not too fast'],
+  ['examples', 'Videos like it (links)', 'Paste YouTube links, one per line'], ['more', 'Anything else', 'Must-have moments, music you love or hate']];
+function briefSect() {
+  const b = P.brief || {}, filled = BRIEF.filter(([k]) => (Array.isArray(b[k]) ? b[k].length : b[k])).length;
+  if (!filled) return '';  // hidden until Claude fills it in from your talk (talk, don't fill in boxes)
+  return sect('brief', '📝 Brief', BRIEF.map(([k, label, ph]) =>
+    `<label class="bf"><span>${label}</span><textarea class="brief" data-brief="${k}" rows="${k === 'examples' || k === 'more' ? 2 : 1}" placeholder="${esc(ph)}">${esc(Array.isArray(b[k]) ? b[k].join('\n') : b[k] || '')}</textarea></label>`).join(''),
+    {open: SECT.brief ?? !P.items.length, extra: filled ? `${filled}/6` : '', tipText: 'What this video is for. Claude asks about it when you start, fills it in, and reads it before every change. Change anything here.'});
+}
+// An empty video shows how to get to a first draft. Voice first: you share your vision out loud
+// and Claude asks the questions, one at a time. The questions are shown here so you can see them while you talk.
+const folderKey = () => 'folder:' + OPEN_PROJECT + ':' + NAME;
+function showStartSteps() {
+  let el = $('#startSteps');
+  if (!P || P.items.length) { if (el) el.hidden = true; return; }
+  if (!el) { el = document.createElement('div'); el.id = 'startSteps'; $('#viewer').appendChild(el); }
+  const folder = localStorage.getItem(folderKey()) || '';
+  const examples = (P.brief && P.brief.examples) || [];
+  const opener = `Let's make a video in Director Mode. Project: "${$('#projName').textContent}", ${NAME}.${folder ? ' My photos and videos are in: ' + folder : ''}`;
+  el.hidden = false;
+  const html = `<div class="ss"><h2>Let's make your first draft</h2>
+    <ol>
+      <li><b>Share your vision with Claude.</b><span>Click Talk and just talk, like you're telling a friend. Claude will ask things like:</span>
+        <ul class="qs"><li>What's this video about, and who's it for?</li><li>About how long, and what feel: fun, calm, emotional?</li>
+          <li>Any moments or people that have to be in it?</li></ul>
+        <span><button class="big primary" data-start-chat>🎤 Talk to Claude</button></span></li>
+      <li><b>Show Claude a video you love.</b><span>This helps more than anything else. Paste a YouTube link with the feel you want, and Claude will match its pace, music and style.</span>
+        <span class="linkrow"><input id="exampleLink" type="url" placeholder="Paste a YouTube link here"><button class="mini" data-add-example>Add</button></span>
+        ${examples.length ? `<span class="examples">${examples.map(u => `<span class="picked">✓ ${esc(linkTitles[u] || u)}</span>`).join('')}</span>` : ''}</li>
+      <li><b>Put your photos and videos in one folder, then choose it.</b><span>Claude copies them in. Your folder stays as it is.</span>
+        <span class="folderrow"><button class="mini" data-pick-folder>📁 Choose folder</button>${folder ? `<span class="picked">✓ ${esc(folder.replace(/^\/Users\/[^/]+/, '~'))}</span>` : ''}</span></li>
+      <li><b>Claude builds the first draft.</b><span>When you've shared your vision and chosen your folder, click Start. It takes a few minutes, and the draft shows up right here.</span>
+        <span>${START_BTN}</span></li>
+      <li><b>Watch and coach.</b><span>Talk, click the timeline to point, and tweak anything by hand.</span></li>
+    </ol>
+    <p class="alt">Rather use the Claude app? Click <b>Code</b>, choose the editor's folder, and paste this: <button class="mini" data-copy-opener>Copy</button></p></div>`;
+  if (el.dataset.html === html) return placeSteps();  // nothing new: keep what's typed in the link box
+  el.dataset.html = html; el.innerHTML = html;
+  el.querySelector('[data-copy-opener]').onclick = e => { navigator.clipboard.writeText(opener); e.target.textContent = 'Copied'; };
+  el.querySelector('[data-start-chat]').onclick = async () => { await openChat(); if (!listening()) startListening(); };
+  el.querySelector('[data-pick-folder]').onclick = pickFolder;
+  el.querySelector('[data-add-example]').onclick = addExample;
+  el.querySelector('#exampleLink').onkeydown = e => { if (e.key === 'Enter') addExample(); };
+  placeSteps();
+}
+// Example videos: their own step and box, since you can't say a link out loud.
+const linkTitles = JSON.parse(localStorage.getItem('linkTitles') || '{}');
+async function addExample() {
+  const box = $('#exampleLink'); let url = box.value.trim(); if (!url) return box.focus();
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  box.value = ''; box.placeholder = 'Looking it up…';
+  const info = await fetch('/api/link-info?url=' + encodeURIComponent(url), {method: 'POST'}).then(r => r.json()).catch(() => ({}));
+  if (info.title) { linkTitles[url] = info.title; localStorage.setItem('linkTitles', JSON.stringify(linkTitles)); }
+  P.brief = P.brief || {}; P.brief.examples = [...new Set([...(P.brief.examples || []), url])];
+  changed(); refresh(); showStartSteps();
+  const about = info.title ? ` ("${info.title}"${info.author ? ' by ' + info.author : ''})` : '';
+  const msg = `Here's a video with the feel I want: ${url}${about}`;
+  await openChat();
+  if (claudeBusy) { $('#chatIn').value = msg; return; }
+  sendChat(msg);
+}
+// Keep the steps beside Ask Claude, not under it
+function placeSteps() {
+  const el = $('#startSteps'); if (!el || el.hidden) return;
+  const box = $('#chatBox'), v = $('#viewer').getBoundingClientRect();
+  const over = box.hidden ? 0 : Math.max(0, v.right - box.getBoundingClientRect().left + 16);
+  el.style.paddingRight = Math.max(24, over) + 'px';
+}
+window.addEventListener('resize', placeSteps);
+// Choose folder: the Mac app shows its own folder picker; in a web browser the editor's helper shows the Mac one.
+async function pickFolder() {
+  if (window.webkit?.messageHandlers?.pickFolder) return window.webkit.messageHandlers.pickFolder.postMessage('');
+  const r = await fetch('/api/pick-folder', {method: 'POST'}).then(r => r.json()).catch(() => ({}));
+  if (r.path) folderPicked(r.path);
+}
+window.folderPicked = async path => {
+  if (!path) return;
+  localStorage.setItem(folderKey(), path); showStartSteps();
+  await openChat();
+  if (claudeBusy) { $('#chatIn').value = `My photos and videos are in this folder: ${path}`; return; }
+  sendChat(`My photos and videos are in this folder: ${path}`);
+};
+// Small building blocks for the side panel
+const MICON = '<svg class="micon" viewBox="0 0 18 13"><rect x="1" y="1" width="10" height="7" rx="1"/><rect x="7" y="5" width="10" height="7" rx="1"/></svg>';
+const tip = t => `<span class="info" data-tip="${esc(t)}">ⓘ</span>`;
+const head = (title, tipText) => `<div class="head"><h3 title="${esc(title)}">${esc(title)}</h3>${tipText ? tip(tipText) : ''}</div>`;
+let SECT = {};  // which sections you left open (remembered on this Mac)
+try { SECT = JSON.parse(localStorage.getItem('sections') || '{}'); } catch (e) {}
+function sect(key, title, body, {open, tipText, extra} = {}) {
+  const isOpen = open ?? SECT[key] ?? false;
+  return `<details class="sect" data-key="${key}"${isOpen ? ' open' : ''}><summary>${title}${extra ? `<span class="cnt">${extra}</span>` : ''}${tipText ? tip(tipText) : ''}</summary><div class="sbody">${body}</div></details>`;
+}
+function musicSect() {
+  const m = P.music || {};
+  return sect('music', '🔊 Music for the whole video',
+    (MC() ? '' : field('First song', `<select data-m="track">${songOptions(m.track || m.song || '', 'No music')}</select>`)) +
+    field('Volume', slider('data-m="volume"', m.volume ?? 0.85, 1.5)) +
+    field('Quieter when people talk', `<input type="checkbox" data-m="duck"${m.duck ? ' checked' : ''}>`) +
+    (m.duck ? field('Music under talking', slider('data-m="under"', m.under ?? 0.3, 1)) : ''),
+    {tipText: MC() ? 'Music sits in pieces on the two Music rows. Click a piece to change it, or drop songs from the Music tab onto a row. To change the music during one clip, click the clip and use "Music here".' : 'Click a clip and use "New song here" to change songs partway through.'});
+}
+$('#inspector').addEventListener('toggle', e => {
+  const d = e.target; if (!d.matches || !d.matches('details.sect')) return;
+  SECT[d.dataset.key] = d.open;
+  try { localStorage.setItem('sections', JSON.stringify(SECT)); } catch (err) {}
+}, true);
+$('#inspector').addEventListener('click', e => { if (e.target.closest('summary .info')) e.preventDefault(); }, true);
+
+
+// inspector inputs
+let editing = false;
+$('#inspector').addEventListener('focusin', () => { if (!editing) { pushUndo(); editing = true; } });
+$('#inspector').addEventListener('pointerdown', e => { if (e.target.matches('input,select') && !editing) { pushUndo(); editing = true; } });
+$('#inspector').addEventListener('focusout', () => { editing = false; });
+$('#inspector').addEventListener('input', e => {
+  const t = e.target, it = sel && findItem(sel.id);
+  if (t.dataset.mc && sel && sel.type === 'mclip' && MC()) {
+    const c = MC().find(x => x.id === sel.mid); if (!c) return;
+    const f = t.dataset.mc;
+    if (f === 'song') { if (!t.value) return; c.song = t.value; loadMusic(); renderLibrary(); renderInspectorSoon(); }
+    else { c[f] = Math.max(f === 'len' ? 0.5 : 0, +t.value || 0); if (f === 'start') anchorPiece(c); if (t.type === 'range') t.nextElementSibling.textContent = Math.round(c[f] * 100) + '%'; }
+    renderTimeline(); renderFrame(); changed(); return;
+  }
+  if (t.dataset.notes !== undefined) { P.notes = t.value; changed(); return; }
+  if (t.dataset.brief !== undefined) {
+    const k = t.dataset.brief; P.brief = P.brief || {};
+    P.brief[k] = k === 'examples' ? t.value.split('\n').map(x => x.trim()).filter(Boolean) : t.value; changed(); return;
+  }
+  if (t.dataset.song !== undefined && it) { if (t.value) it.song = t.value; else delete it.song; loadMusic(); renderTimeline(); renderFrame(); changed(); return; }
+  if (t.dataset.m) {
+    P.music = P.music || {song: '', volume: 0.85, duck: true};
+    if (t.dataset.m === 'duck') { P.music.duck = t.checked; renderInspectorSoon(); }
+    else if (t.type === 'range') { P.music[t.dataset.m] = +t.value; t.nextElementSibling.textContent = pct(+t.value); }
+    else { P.music.track = t.value; delete P.music.song; loadMusic(); }
+    renderTimeline(); renderFrame(); changed(); return;
+  }
+  if (sel && sel.type === 'song' && t.dataset.send !== undefined) {
+    const owner = sel.owner ? findItem(sel.owner) : null;
+    if (owner) { if (t.checked) owner.song_end = true; else delete owner.song_end; }
+    renderTimeline(); renderFrame(); changed(); return;
+  }
+  if (sel && sel.type === 'song' && (t.dataset.sv !== undefined || t.dataset.sname !== undefined)) {
+    const owner = sel.owner ? findItem(sel.owner) : null;
+    if (t.dataset.sv !== undefined) { if (owner) owner.song_vol = +t.value; else P.music.track_vol = +t.value; t.nextElementSibling.textContent = pct(+t.value); }
+    else if (owner) { if (t.value) owner.song = t.value; else { delete owner.song; delete owner.song_vol; sel.owner = null; } loadMusic(); renderInspectorSoon(); }
+    else { P.music.track = t.value; delete P.music.song; loadMusic(); renderInspectorSoon(); }
+    renderTimeline(); renderFrame(); changed(); return;
+  }
+  if (!it) return;
+  if (t.dataset.col) {
+    const obj = sel.type === 'over' ? it.overlays[sel.k] : it;
+    obj.color = {...(obj.color || {}), [t.dataset.col]: +t.value};
+    if (!hasColor(obj.color)) delete obj.color;
+    t.nextElementSibling.textContent = Math.round(+t.value * 100);
+    renderFrame(); changed(); return;
+  }
+  if (t.dataset.live !== undefined) { if (t.checked) { it.live = true; it.dur = liveLen(it.src); } else delete it.live; refresh(); return; }
+  if (t.dataset.olive !== undefined) { const ov = it.overlays[+t.closest('.card').dataset.ok]; if (t.checked) { ov.live = true; ov.len = liveLen(ov.src); } else delete ov.live; refresh(); return; }
+  if (t.dataset.f) {
+    const f = t.dataset.f; let v = t.type === 'number' || t.type === 'range' ? +t.value : t.value;
+    if (f === 'in') v = clamp(v, 0, it.out - 0.3);
+    if (f === 'out') v = clamp(v, it.in + 0.3, VDUR[it.src] || 9999);
+    it[f] = v;
+    if (t.type === 'range') t.nextElementSibling.textContent = Math.round(v * 100) + '%';
+    layout(); renderTimeline(); renderFrame(); changed();
+    if (f === 'transition') renderInspector();
+    return;
+  }
+  if (t.dataset.addAny !== undefined && it && t.value) {  // "+ Add words…" picker
+    const v = t.value; t.value = '';
+    if (!v.startsWith('anim:')) {
+      const type = v, st = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - 1)));
+      const defs = {caption: ['New caption', ''], banner: ['NEW SECTION', ''], title: ['SMALL TAG', 'BIG TITLE', 'A LINE UNDER IT'], next: ['NEXT PLACE', 'PART 2']}[type];
+      commit(() => { it.texts = it.texts || []; it.texts.push({type, a: defs[0], b: defs[1], ...(type === 'title' ? {c: defs[2]} : {}), start: st, len: type === 'banner' ? 4 : 3.5}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
+      return;
+    }
+    const type = v.slice(5), d = TITLE_STYLES[type].defaults, len = Math.min(5, Math.max(2, r1(it._dur)));
+    const st = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - len)));
+    commit(() => { it.texts = it.texts || []; it.texts.push({type, a: d[0] || '', b: d[1] || '', c: d[2] || '', start: st, len}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
+    seek(it._start + st + Math.min(2, len / 2), true); return;
+  }
+  if (t.dataset.addAnim !== undefined && it && t.value) {
+    const type = t.value, d = TITLE_STYLES[type].defaults, len = Math.min(5, Math.max(2, r1(it._dur)));
+    const st = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - len)));
+    commit(() => { it.texts = it.texts || []; it.texts.push({type, a: d[0] || '', b: d[1] || '', c: d[2] || '', start: st, len}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
+    seek(it._start + st + Math.min(2, len / 2), true); return;
+  }
+  const card = t.closest('.card');
+  if (t.dataset.t) {
+    const tx = it.texts[+card.dataset.tk]; tx[t.dataset.t] = t.type === 'number' ? +t.value : t.value;
+    sel = {type: 'text', id: it.id, k: +card.dataset.tk};
+    if (t.dataset.t === 'type') {
+      if (tx.type === 'title' && tx.c === undefined) tx.c = '';
+      if (isAnim(tx)) { const d = TITLE_STYLES[tx.type].defaults; ['a', 'b', 'c'].forEach((f, n) => { if (n < d.length && !tx[f]) tx[f] = d[n]; }); if (tx.len < 4) tx.len = 5; }
+      renderInspector();
+    }
+    renderTimeline(); seek(it._start + tx.start + Math.min(1, tx.len / 2), true); changed(); return;
+  }
+  if (t.dataset.o) {
+    const ov = it.overlays[+card.dataset.ok]; ov[t.dataset.o] = +t.value;
+    renderTimeline(); seek(it._start + ov.start + 0.05, true); changed();
+  }
+});
+$('#inspector').addEventListener('click', e => {
+  const t = e.target.closest('button') || e.target, it = sel && findItem(sel.id);
+  if (t.dataset.tour !== undefined) return startTour();
+  if ((t.id === 'pEnd' || t.id === 'pDel') && sel && sel.type === 'mclip' && MC()) {
+    const c = MC().find(x => x.id === sel.mid); if (!c) return;
+    if (t.id === 'pDel') commit(() => { MC().splice(MC().indexOf(c), 1); sel = null; });
+    else songDur(c.song).then(d => { commit(() => { c.in = r2(Math.max(0, d - c.len)); c.fout = Math.min(c.fout || 0, 0.3); }); status('The song now ends right where this piece ends'); });
+    return;
+  }
+  if (t.id === 'editMotion') return openMotion(it, null);
+  if (t.id === 'openSrc') return openSource(it.src, it);
+  if (!it) return;
+  if (t.dataset.addText) {
+    const type = t.dataset.addText, st = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - 1)));
+    const defs = {caption: ['New caption', ''], banner: ['NEW SECTION', ''], title: ['SMALL TAG', 'BIG TITLE', 'A LINE UNDER IT'], next: ['NEXT PLACE', 'PART 2']}[type];
+    commit(() => { it.texts = it.texts || []; it.texts.push({type, a: defs[0], b: defs[1], ...(type === 'title' ? {c: defs[2]} : {}), start: st, len: type === 'banner' ? 4 : 3.5}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
+    return;
+  }
+  if (t.dataset.delText !== undefined) return commit(() => { it.texts.splice(+t.dataset.delText, 1); sel = {type: 'item', id: it.id}; });
+  if (t.dataset.delOver !== undefined) return commit(() => { it.overlays.splice(+t.dataset.delOver, 1); sel = {type: 'item', id: it.id}; });
+  if (t.dataset.motionOver !== undefined) return openMotion(it, +t.dataset.motionOver);
+  if (t.dataset.colorOver !== undefined) { const k = +t.dataset.colorOver; sel = {type: 'over', id: it.id, k, showColor: !(sel.type === 'over' && sel.k === k && sel.showColor)}; seek(it._start + it.overlays[k].start + 0.5, true); renderTimeline(); return renderInspector(); }
+  const cobj = sel.type === 'over' ? it.overlays[sel.k] : it;
+  if (t.dataset.cclear !== undefined) { commit(() => { delete cobj.color; }); return status('Color back to normal'); }
+  if (t.dataset.cauto !== undefined) {
+    t.disabled = true; t.textContent = '✨ Looking…';
+    const a = it.kind === 'clip' && cobj === it ? it.in : 0, b = it.kind === 'clip' && cobj === it ? it.out : 0;
+    fetch(`/api/autocolor?src=${encodeURIComponent(cobj.src)}&a=${a}&b=${b}`).then(r => r.json()).then(r => {
+      if (!r.ok) { status('Auto fix could not read this picture'); renderInspector(); return; }
+      commit(() => { cobj.color = r.color; if (!hasColor(cobj.color)) delete cobj.color; });
+      status(hasColor(r.color) ? 'Auto fix done. Undo takes it back.' : 'Auto fix: this one already looks fine');
+    }).catch(() => { status('Auto fix failed'); renderInspector(); });
+    return;
+  }
+  if (t.dataset.ccopy) {
+    const look = it.color ? JSON.parse(JSON.stringify(it.color)) : null, i = P.items.indexOf(it), day = dayOf(it.src);
+    const targets = t.dataset.ccopy === 'near' ? [P.items[i - 1], P.items[i + 1]].filter(Boolean) : P.items.filter(x => x !== it && day && dayOf(x.src) === day);
+    if (!targets.length) return status(t.dataset.ccopy === 'day' ? 'No other pieces from this day' : 'No pieces next to this one');
+    commit(() => targets.forEach(x => { if (look) x.color = JSON.parse(JSON.stringify(look)); else delete x.color; }));
+    return status(`Copied this look to ${targets.length} piece${targets.length > 1 ? 's' : ''}${t.dataset.ccopy === 'day' ? ' from ' + day : ''}`);
+  }
+  const card = t.closest('.card');
+  if (card && !t.matches('input,select,button')) {
+    if (card.dataset.tk !== undefined) { sel = {type: 'text', id: it.id, k: +card.dataset.tk}; seek(it._start + it.texts[sel.k].start + 0.5, true); }
+    if (card.dataset.ok !== undefined) { sel = {type: 'over', id: it.id, k: +card.dataset.ok}; seek(it._start + it.overlays[sel.k].start + 0.5, true); }
+    renderTimeline(); renderInspector();
+  }
+});
+
+/* ---------- split / delete ---------- */
+function split() {
+  const it = itemAt(playhead); if (!it) return;
+  const at = playhead - it._start; if (at < 0.3 || at > it._dur - 0.3) { status('Move the red line inside a clip first'); return; }
+  commit(() => {
+    const b = JSON.parse(JSON.stringify(it, (k, v) => k.startsWith('_') ? undefined : v)); b.id = newId();
+    if (it.kind === 'clip') { b.in = r1(it.in + at); it.out = b.in; } else { b.dur = r1(it.dur - at); it.dur = r1(at); }
+    b.texts = (it.texts || []).filter(x => x.start >= at).map(x => ({...x, start: r1(x.start - at)})); it.texts = (it.texts || []).filter(x => x.start < at);
+    b.overlays = (it.overlays || []).filter(x => x.start >= at).map(x => ({...x, start: r1(x.start - at)})); it.overlays = (it.overlays || []).filter(x => x.start < at);
+    it.fade_out = 0; it.transition = 'cut'; b.fade_in = 0;
+    P.items.splice(P.items.indexOf(it) + 1, 0, b); sel = {type: 'item', id: b.id};
+  });
+  status('Split. Now you can delete or move either half.');
+}
+function del() {
+  if (!sel) return; const it = findItem(sel.id); if (!it) return;
+  commit(() => {
+    if (sel.type === 'mclip') { const k = (MC() || []).findIndex(x => x.id === sel.mid); if (k >= 0) MC().splice(k, 1); sel = null; }
+    else if (sel.type === 'item') { const i = P.items.indexOf(it); P.items.splice(i, 1); const n = P.items[i] || P.items[i - 1]; sel = n ? {type: 'item', id: n.id} : null; }
+    else if (sel.type === 'over') { it.overlays.splice(sel.k, 1); sel = {type: 'item', id: it.id}; }
+    else { it.texts.splice(sel.k, 1); sel = {type: 'item', id: it.id}; }
+  });
+}
+
+/* ---------- photo movement (green start box, red end box) ---------- */
+let mTarget = null;
+function openMotion(it, k) {
+  const obj = k === null ? it : it.overlays[k];
+  pushUndo();
+  const isClip = k === null && it.kind === 'clip';
+  obj.motion = obj.motion || (isClip ? MOVES.still() : MOVES.in());
+  mTarget = {it, k, obj};
+  const can = $('#mCanvas'); can.innerHTML = '';
+  let w;
+  if (isClip) {
+    w = videoCanvas(thumbURL(obj.src)); w._v.muted = true; w._v.src = prevURL(obj.src);
+    w._v.addEventListener('loadedmetadata', () => { w._v.currentTime = Math.min(obj.in + 0.5, obj.out - 0.05); }, {once: true});
+  } else w = photoCanvas(obj.src);
+  w._c.style.transform = 'none'; can.appendChild(w); can._c = w._c; applyShape(); frameFit(w._c, obj, isClip ? 0 : ASPECT[obj.src]);
+  $('#mTitle').textContent = isClip ? 'Video zoom and movement' : 'Photo movement';
+  $('#motionModal').hidden = false;
+  drawBoxes();
+}
+function drawBoxes() {
+  const m = mTarget.obj.motion;
+  for (const [id, r] of [['#boxStart', m.start], ['#boxEnd', m.end]]) {
+    const b = $(id); b.style.left = r.x * 100 + '%'; b.style.top = r.y * 100 + '%'; b.style.width = r.w * 100 + '%'; b.style.height = r.w * 100 + '%';
+  }
+}
+for (const [id, key] of [['#boxStart', 'start'], ['#boxEnd', 'end']]) {
+  $(id).addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    const wrap = $('#mCanvasWrap').getBoundingClientRect(), r = mTarget.obj.motion[key], o = {...r};
+    const resize = e.target.tagName === 'I', x0 = e.clientX, y0 = e.clientY;
+    const move = ev => {
+      const dx = (ev.clientX - x0) / wrap.width, dy = (ev.clientY - y0) / wrap.height;
+      if (resize) { r.w = r4(clamp(o.w + Math.max(dx, dy), 0.2, Math.min(1 - o.x, 1 - o.y))); }
+      else { r.x = r4(clamp(o.x + dx, 0, 1 - r.w)); r.y = r4(clamp(o.y + dy, 0, 1 - r.w)); }
+      drawBoxes(); renderFrame();
+    };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); changed(); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+}
+document.querySelectorAll('[data-m]').forEach(b => b.closest('.mtools') && b.addEventListener('click', () => { mTarget.obj.motion = MOVES[b.dataset.m](); drawBoxes(); renderFrame(); changed(); }));
+$('#mSwap').onclick = () => { const m = mTarget.obj.motion; [m.start, m.end] = [m.end, m.start]; drawBoxes(); renderFrame(); changed(); };
+$('#mPlay').onclick = () => {
+  const c = $('#mCanvas')._c, m = mTarget.obj.motion, d = (mTarget.k === null ? mTarget.it._dur : mTarget.it.overlays[mTarget.k].len) * 1000;
+  $('#boxStart').style.display = $('#boxEnd').style.display = 'none';
+  const t0 = performance.now();
+  const step = now => { const p = (now - t0) / d; applyMotion(c, m, p); if (p < 1) requestAnimationFrame(step); else setTimeout(() => { c.style.transform = 'none'; $('#boxStart').style.display = $('#boxEnd').style.display = ''; }, 500); };
+  requestAnimationFrame(step);
+};
+$('#mClose').onclick = () => { $('#motionModal').hidden = true; refresh(); };
+
+/* ---------- whole-video viewer: see the full clip, pick a new start and end ---------- */
+let sCtx = null;
+function openSource(name, it) {
+  $('#sMotion').hidden = !it;
+  const d = VDUR[name] || (it ? it.out + 5 : 10);
+  sCtx = {name, it, d, a: it ? it.in : 0, b: it ? it.out : Math.min(d, 8), stopAt: null};
+  const v = $('#sVid'); v.src = prevURL(name);
+  v.addEventListener('loadedmetadata', () => { sCtx.d = v.duration || sCtx.d; v.currentTime = sCtx.a; drawSrc(); drawSrcWave(); }, {once: true});
+  const lib = LIB.videos.find(x => x.name === name);
+  $('#sTitle').textContent = name + (lib && lib.when ? '  ·  ' + lib.when : '');
+  $('#sWords').textContent = lib && lib.words ? '“' + lib.words.slice(0, 90) + '…”' : '';
+  $('#sUse').textContent = it ? 'Use this part' : 'Add this part to the video';
+  if (playing) togglePlay(false);
+  $('#srcModal').hidden = false; drawSrc(); drawSrcWave(); requestAnimationFrame(srcTick);
+}
+function drawSrc() {
+  const {a, b, d} = sCtx, v = $('#sVid'), pc = x => clamp(x / d, 0, 1) * 100 + '%';
+  $('#sIn').style.left = pc(a); $('#sOut').style.left = pc(b); $('#sSel').style.left = pc(a); $('#sSel').style.width = clamp((b - a) / d, 0, 1) * 100 + '%';
+  $('#sHead').style.left = pc(v.currentTime || 0);
+  $('#sTime').textContent = `${fmt(v.currentTime || 0)} of ${fmt(d)}  ·  your part ${fmt(a)} to ${fmt(b)} (${(b - a).toFixed(1)} s)`;
+  $('#sPlay').textContent = v.paused ? '▶ Play' : '❚❚ Pause';
+}
+function srcTick() {
+  if ($('#srcModal').hidden) return;
+  const v = $('#sVid');
+  if (sCtx.stopAt !== null && v.currentTime >= sCtx.stopAt) { v.pause(); sCtx.stopAt = null; }
+  drawSrc(); requestAnimationFrame(srcTick);
+}
+function srcPlay() { const v = $('#sVid'); sCtx.stopAt = null; if (v.paused) v.play().catch(() => {}); else v.pause(); }
+$('#sPlay').onclick = srcPlay;
+$('#sPlaySel').onclick = () => { const v = $('#sVid'); v.currentTime = sCtx.a; sCtx.stopAt = sCtx.b; v.play().catch(() => {}); };
+$('#sSetIn').onclick = () => { sCtx.a = r1(clamp($('#sVid').currentTime, 0, sCtx.b - 0.3)); drawSrc(); };
+$('#sSetOut').onclick = () => { sCtx.b = r1(clamp($('#sVid').currentTime, sCtx.a + 0.3, sCtx.d)); drawSrc(); };
+$('#sCancel').onclick = () => { $('#sVid').pause(); $('#srcModal').hidden = true; };
+$('#sMotion').onclick = () => { const it = sCtx && sCtx.it; $('#sVid').pause(); $('#srcModal').hidden = true; if (it) openMotion(it, null); };
+$('#sUse').onclick = () => {
+  const {a, b, it, name} = sCtx; $('#sVid').pause(); $('#srcModal').hidden = true;
+  if (it) commit(() => { it.in = a; it.out = b; });
+  else {
+    const cur = sel && findItem(sel.id), idx = cur ? P.items.indexOf(cur) + 1 : P.items.length;
+    commit(() => { const n = makeItem(name); n.in = a; n.out = b; P.items.splice(idx, 0, n); sel = {type: 'item', id: n.id}; });
+  }
+  const s0 = findItem(sel.id); if (s0) seek(s0._start + 0.01);
+  status('Clip updated');
+};
+$('#sBar').addEventListener('pointerdown', e => {
+  const bar = $('#sBar').getBoundingClientRect(), v = $('#sVid');
+  const which = e.target.closest('.sm')?.id;
+  // grabbing a handle a few pixels off its line shouldn't make it jump: keep that gap while dragging
+  const grab = which ? $('#' + which).getBoundingClientRect().left + $('#' + which).offsetWidth / 2 - e.clientX : 0;
+  const at = ev => clamp((ev.clientX + grab - bar.left) / bar.width, 0, 1) * sCtx.d;
+  const move = ev => {
+    const t = at(ev);
+    if (which === 'sIn') sCtx.a = r1(clamp(t, 0, sCtx.b - 0.3));
+    else if (which === 'sOut') sCtx.b = r1(clamp(t, sCtx.a + 0.3, sCtx.d));
+    v.currentTime = which === 'sIn' ? sCtx.a : which === 'sOut' ? sCtx.b : t;
+    drawSrc();
+  };
+  v.pause(); move(e);
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+$('#rowMain').addEventListener('dblclick', e => {
+  const b = e.target.closest('.blk'); if (!b) return;
+  const it = findItem(b.dataset.id); if (!it) return;
+  if (it.kind === 'clip') openSource(it.src, it); else openMotion(it, null);  // a photo: straight to zoom and move
+});
+$('#rowOver').addEventListener('dblclick', e => {  // something on top of a clip: zoom and move it
+  const b = e.target.closest('.blk'); if (!b) return;
+  const it = findItem(b.dataset.id); if (it && b.dataset.k !== undefined) openMotion(it, +b.dataset.k);
+});
+
+/* ---------- Make the video ---------- */
+async function flushSave() { if (saveTimer) await save(false); }
+let renderPoll = null;
+// Pick the size first. The full-size video always goes in the project's Finished folder;
+// the size picked here is the one that lands in Downloads.
+const SIZES = [
+  ['full', 'Full size', 'Best quality (1080p). For TV, YouTube, or keeping.'],
+  ['small', 'Smaller', 'For email or sharing. Still looks good.'],
+  ['text', 'Tiny, for texting', 'About 15 MB or less. Easy to send in a text.'],
+];
+function makeVideo() {
+  if ($('#makeBtn').classList.contains('running')) return;
+  let el = $('#readyBox');
+  if (!el) { el = document.createElement('div'); el.id = 'readyBox'; document.body.appendChild(el); }
+  el.hidden = false;
+  el.innerHTML = `<div class="rb">
+    <button class="x" data-close title="Close">✕</button>
+    <h3>🎬 Make the video</h3>
+    <p class="muted">Which size do you want?</p>
+    <div class="sizes">${SIZES.map(([k, t, d]) => `<button data-pick="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div></div>`;
+  el.querySelector('[data-close]').onclick = () => { el.hidden = true; };
+  el.querySelectorAll('[data-pick]').forEach(b => b.onclick = async () => {
+    el.hidden = true;
+    await flushSave();
+    await fetch(`/api/render?name=${NAME}&size=${b.dataset.pick}`, {method: 'POST'});
+    watchRender();
+  });
+}
+function watchRender() {
+  clearTimeout(renderPoll);
+  fetch('/api/render?name=' + NAME).then(r => r.json()).then(st => {
+    const b = $('#makeBtn');
+    if (st.state === 'running') {
+      b.classList.add('running'); b.textContent = `🎬 Making… ${st.pct}%`;
+      status('Making the video. You can keep editing; new changes go in the next one.');
+      renderPoll = setTimeout(watchRender, 3000);
+    } else {
+      b.classList.remove('running'); b.textContent = '🎬 Make the video';
+      if (st.state === 'done') { status('Video ready'); showReady(st); }
+      if (st.state === 'failed') { status('Making the video failed'); alert('Something went wrong making the video. Tell Claude in the chat:\n\n' + (st.detail || '')); }
+    }
+  }).catch(() => {});
+}
+
+// "Your video is ready": open it, show it in Finder, or make another size.
+const SIZE_NAMES = {small: 'Smaller copy', text: 'Tiny copy for texting'};
+function showReady(st = {}) {
+  const picked = st.size || 'full';
+  const others = SIZES.filter(([k]) => k !== 'full' && k !== picked);
+  let el = $('#readyBox');
+  if (!el) { el = document.createElement('div'); el.id = 'readyBox'; document.body.appendChild(el); }
+  el.hidden = false;
+  el.innerHTML = `<div class="rb">
+    <button class="x" data-close title="Close">✕</button>
+    <h3>🎉 Your video is ready</h3>
+    <p class="muted">${st.file ? `<b>${esc(st.file)}</b>${st.mb ? ` (${st.mb} MB)` : ''} is in your Downloads folder` : 'It\'s in your Downloads folder'}${picked !== 'full' ? ', and the full-size one is in the project\'s Finished folder' : ' and the project\'s Finished folder'}.</p>
+    <div class="row"><button class="primary" data-open>▶ Watch it</button><button data-show>Show in Finder</button></div>
+    ${others.length ? `<h4>Need another size?</h4>
+    <div class="sizes">${others.map(([k, t, d]) => `<button data-size="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>` : ''}
+    <p class="sizeStatus muted"></p></div>`;
+  el.querySelector('[data-close]').onclick = () => { el.hidden = true; };
+  const which = picked === 'full' ? '' : '&which=' + picked;
+  el.querySelector('[data-open]').onclick = () => fetch('/api/open?name=' + NAME + which, {method: 'POST'});
+  el.querySelector('[data-show]').onclick = () => fetch('/api/open?name=' + NAME + '&show=1' + which, {method: 'POST'});
+  el.querySelectorAll('[data-size]').forEach(b => b.onclick = async () => {
+    el.querySelectorAll('[data-size]').forEach(x => x.disabled = true);
+    el.querySelector('.sizeStatus').textContent = `Making the ${SIZE_NAMES[b.dataset.size].toLowerCase()}… this takes about a minute.`;
+    await fetch(`/api/smaller?name=${NAME}&size=${b.dataset.size}`, {method: 'POST'});
+    watchSmaller();
+  });
+}
+function watchSmaller() {
+  fetch('/api/smaller?name=' + NAME).then(r => r.json()).then(st => {
+    const el = $('#readyBox'); if (!el) return;
+    const line = el.querySelector('.sizeStatus');
+    if (st.state === 'running') return setTimeout(watchSmaller, 1500);
+    el.querySelectorAll('[data-size]').forEach(x => x.disabled = false);
+    if (st.state === 'done') {
+      line.innerHTML = `✓ Made <b>${esc(st.file)}</b> (${st.mb} MB). It's in Finished and in Downloads. <button class="mini" data-show2>Show in Finder</button>`;
+      line.classList.remove('muted');
+      line.querySelector('[data-show2]').onclick = () => fetch(`/api/open?name=${NAME}&show=1&which=${st.size}`, {method: 'POST'});
+    } else if (st.state === 'failed') line.textContent = 'That didn\'t work: ' + (st.detail || 'something went wrong') + ' Tell Claude in the chat.';
+  }).catch(() => {});
+}
+
+/* ---------- What Claude changed: a glow on those pieces, and a short list under its reply ---------- */
+function showChanges(msgEl, before) {
+  if (!before || !P) return;
+  const now = JSON.parse(snapshot()), J = v => JSON.stringify(v ?? null);
+  const was = new Map(before.items.map(x => [x.id, J(x)]));
+  const added = now.items.filter(x => !was.has(x.id)).map(x => x.id);
+  const changed = now.items.filter(x => was.has(x.id) && was.get(x.id) !== J(x)).map(x => x.id);
+  const removed = before.items.filter(x => !now.items.some(y => y.id === x.id)).length;
+  const music = J(before.music) !== J(now.music), brief = J(before.brief) !== J(now.brief);
+  // Pieces that only moved because others were added or taken out don't count as changed
+  if (!added.length && !changed.length && !removed && !music) { if (brief) msgEl.insertAdjacentHTML('beforeend', '<div class="changes"><span class="ch">📝 Updated the brief</span></div>'); $('#chatLog').scrollTop = 1e9; return; }
+  if (!before.items.length) {  // the first draft: everything is new, so no glow, just a line
+    msgEl.insertAdjacentHTML('beforeend', `<div class="changes"><span class="ch">🎬 Built the first draft: ${now.items.length} pieces</span></div>`);
+    $('#chatLog').scrollTop = 1e9; return;
+  }
+  glow = new Set([...added, ...changed]);
+  const mWas = new Map(((before.music || {}).clips || []).map(c => [c.id, J(c)]));
+  glowMusic = new Set(((now.music || {}).clips || []).filter(c => mWas.get(c.id) !== J(c)).map(c => c.id));
+  const num = id => P.items.findIndex(x => x.id === id) + 1;
+  const chip = (id, word) => { const it = findItem(id); if (!it) return '';
+    return `<button class="ch" data-goto="${id}">${word === 'new' ? '＋' : '✨'} Piece ${num(id)} · ${esc(it.src.replace(/\.[^.]+$/, ''))}${word === 'new' ? ' (new)' : ''}</button>`; };
+  const list = [...changed.map(id => chip(id, 'changed')), ...added.map(id => chip(id, 'new'))];
+  if (removed) list.push(`<span class="ch">− Took out ${removed} piece${removed > 1 ? 's' : ''}</span>`);
+  if (music) list.push('<span class="ch">♪ Music</span>');
+  if (brief) list.push('<span class="ch">📝 Brief</span>');
+  const shown = list.slice(0, 8), more = list.length - shown.length;
+  msgEl.insertAdjacentHTML('beforeend', `<div class="changes"><div class="chHead">What changed <button class="chOff" title="Stop the glow on these pieces">Hide glow</button></div>${shown.join('')}${more > 0 ? `<span class="ch">and ${more} more</span>` : ''}</div>`);
+  msgEl.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => {
+    const it = findItem(b.dataset.goto); if (!it) return;
+    sel = {type: 'item', id: it.id}; seek(it._start + 0.01); refresh();
+  });
+  msgEl.querySelector('.chOff').onclick = e => { glow = new Set(); glowMusic = new Set(); renderTimeline(); e.target.remove(); };
+  renderTimeline(); $('#chatLog').scrollTop = 1e9;
+}
+
+/* ---------- Ask Claude (chat) ---------- */
+let claudeBusy = false;
+// Claude's replies: **bold** shows bold and "- " lists get bullets (the rest is plain text)
+// A line "[start]" from Claude (while the video is still empty) becomes a Start button (no guessing when to say go).
+const START_BTN = '<button class="primary startdraft" data-start-draft>▶ Start the first draft</button>';
+const chatHTML = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^- /gm, '• ')
+  .replace(/\s*\[start\]\s*/gi, () => P && !P.items.length ? START_BTN : '').trim();
+function startDraft() {
+  if (claudeBusy) return;
+  cancelListening(); document.querySelectorAll('[data-start-draft]').forEach(b => b.remove());
+  openChat().then(() => sendChat("I'm ready. Please start the first draft."));
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-start-draft]')) startDraft(); });
+function chatAdd(who, text, cls = '') { const d = document.createElement('div'); d.className = `msg ${who} ${cls}`; if (who === 'claude') d.innerHTML = chatHTML(text || ''); else d.textContent = text; $('#chatLog').appendChild(d); $('#chatLog').scrollTop = 1e9; return d; }
+async function openChat() {
+  $('#chatBox').hidden = false; $('#chatBtn').classList.add('open'); $('#chatIn').focus(); placeSteps();
+  if (!claudeBusy) fetch('/api/chat-warm?name=' + NAME, {method: 'POST'}).catch(() => {});
+  if (!$('#chatLog').childElementCount) {
+    const log = await fetch('/api/chat?name=' + NAME).then(r => r.json()).catch(() => []);
+    log.forEach(m => chatAdd(m.who === 'claude' ? 'claude' : 'you', m.text, m.ok === false ? 'err' : ''));
+    if (!log.length) chatAdd('claude', P && !P.items.length
+      ? 'Hi! I\'d love to hear your vision. What\'s this video about, and who\'s it for? Just talk. I\'ll ask a few questions as we go.'
+      : 'Hi! Tell me what to change in this video. Click spots on the timeline while you talk to show me where.');
+  }
+}
+function chatContext() {
+  const parts = [`The red line is at ${fmt(playhead)}.`];
+  const cur = itemAt(playhead); if (cur) parts.push(`At the red line: item ${cur.id} (${cur.src}).`);
+  if (sel) {
+    const it = findItem(sel.id);
+    if (it) parts.push(`Selected: ${sel.type === 'item' ? '' : sel.type + ' on '}item ${it.id} (${it.src}, ${it.kind}, starts at ${fmt(it._start)}, ${it._dur.toFixed(1)} s long)${sel.k !== undefined ? ', number ' + sel.k : ''}.`);
+  } else parts.push('Nothing is selected.');
+  parts.push(`The whole video is ${fmtShort(total)} long with ${P.items.length} pieces.`);
+  return parts.join(' ');
+}
+async function sendChat(auto) {
+  if (typeof auto === 'string') $('#chatIn').value = auto;
+  const msg = $('#chatIn').value.trim(); if (!msg || claudeBusy) return;
+  $('#chatIn').value = ''; chatAdd('you', msg);
+  const building = P && !P.items.length && /start the first draft/i.test(msg);
+  const wait = chatAdd('claude', building ? '🎬 Building your first draft. This takes a few minutes, and it will show up right here…'
+    : 'Working on it…', building ? 'wait building' : 'wait');
+  claudeTurn++; claudeBusy = true; $('#busyCover').hidden = false; $('#chatSend').disabled = true;
+  if (playing) togglePlay(false);
+  let beforeTurn = null;
+  try {
+    await flushSave();
+    beforeTurn = JSON.parse(snapshot());
+    const full = expandTags(msg); clearPins();
+    const r = await fetch('/api/chat?name=' + NAME, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: full, context: chatContext()})}).then(r => r.json());
+    wait.remove(); const said = chatAdd('claude', r.reply, r.ok ? '' : 'err');
+    await pickUpClaudeChanges();
+    showChanges(said, beforeTurn);
+    fetch('/api/chat-warm?name=' + NAME, {method: 'POST'}).catch(() => {});  // ready for the next message (after a first draft, editing mode)
+  } catch (e) { wait.remove(); chatAdd('claude', 'I could not reach the editor helper. Is it still running?', 'err'); }
+  claudeBusy = false; $('#busyCover').hidden = true; $('#chatSend').disabled = false;
+}
+// if Claude changed the project file, load it now (the every-second check would also catch it)
+async function pickUpClaudeChanges() { await checkForChanges(true); }
+$('#makeBtn').onclick = makeVideo;
+$('#chatBtn').onclick = async () => {
+  if (!$('#chatBox').hidden) { cancelListening(); $('#chatBox').hidden = true; $('#chatBtn').classList.remove('open'); placeSteps(); return; }
+  await openChat(); startListening();
+};
+$('#chatClose').onclick = () => { cancelListening(); clearPins(); $('#chatBox').hidden = true; $('#chatBtn').classList.remove('open'); placeSteps(); };
+// Talk instead of type. Clicking Ask Claude starts listening right away. While you talk, what you have
+// said so far is turned into words on this Mac every second or so and shown in the box. Send stops and sends.
+let rec = null, recBits = [], recStream = null, prefix = '', liveTimer = null, liveBusy = false;
+const listening = () => rec && rec.state === 'recording';
+function showMic(state) {
+  const b = $('#chatMic'), send = $('#chatSend');
+  b.classList.toggle('rec', state === 'on'); b.disabled = state === 'writing';
+  b.textContent = state === 'on' ? '⏹ Stop' : state === 'writing' ? '✍️ Writing…' : '🎤 Talk';
+  $('#chatIn').placeholder = state === 'on' ? 'Listening… your words show up here as you talk' : 'Type here, or click 🎤 Talk';
+  $('#chatIn').classList.toggle('live', state === 'on');
+  send.textContent = state === 'writing' ? 'Writing…' : 'Send';
+}
+async function toWords(bits) {
+  const blob = new Blob(bits, {type: (rec && rec.mimeType) || 'audio/webm'});
+  const r = await fetch('/api/transcribe', {method: 'POST', body: blob}).then(r => r.json()).catch(() => ({}));
+  return {text: r.text || '', words: r.words || []};
+}
+const withPrefix = w => (prefix && w ? prefix + ' ' : prefix) + w;
+async function liveTick() {
+  if (liveBusy || !recBits.length || !listening()) return;
+  liveBusy = true;
+  const w = await toWords(recBits.slice());
+  liveBusy = false;
+  if (listening()) { lastLive = w; showLive(); }
+}
+async function startListening() {
+  if (claudeBusy || listening()) return;
+  if (startingMic) return startingMic;
+  startingMic = startMic(); try { await startingMic; } finally { startingMic = null; }
+}
+let startingMic = null;
+async function startMic() {
+  try { recStream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch (e) { chatAdd('claude', 'I can\'t hear you yet. Let the editor use your microphone (in a browser, click the mic icon in the address bar; in the app, say OK when your Mac asks, or turn it on in System Settings, Privacy & Security, Microphone), then click 🎤 Talk.', 'err'); showMic('off'); return; }
+  prefix = $('#chatIn').value.trim();
+  recBits = []; rec = new MediaRecorder(recStream);
+  rec.onstop = () => { clearInterval(liveTimer); if (!$('#chatBox').hidden && !recBits.length) showMic('off'); };
+  rec.ondataavailable = e => { if (e.data.size) recBits.push(e.data); };
+  rec.start(400); recStart = performance.now(); talkClicks = []; lastLive = null; showMic('on');
+  clearInterval(liveTimer); liveTimer = setInterval(liveTick, 1000);
+}
+// final, careful pass over everything that was said ('' if nothing was heard)
+async function wordsFromBits() {
+  clearInterval(liveTimer);
+  if (!recBits.length) { showMic('off'); return ''; }
+  showMic('writing');
+  const bits = recBits; recBits = [];
+  const w = await toWords(bits);
+  showMic('off'); return w;
+}
+function stopListening() {
+  return new Promise(res => {
+    if (!rec) return res('');
+    if (!listening()) return wordsFromBits().then(res);  // the mic stopped by itself: still use what it heard
+    rec.onstop = async () => { recStream.getTracks().forEach(t => t.stop()); res(await wordsFromBits()); };
+    rec.stop();
+  });
+}
+function cancelListening() { talkClicks = []; lastLive = null; clearInterval(liveTimer); if (listening()) { rec.onstop = () => recStream.getTracks().forEach(t => t.stop()); rec.stop(); } recBits = []; showMic('off'); }
+async function finishTalking() {
+  const w = placeTags(await stopListening());
+  talkClicks = []; lastLive = null;
+  if (w) $('#chatIn').value = withPrefix(w);
+  return w;
+}
+async function sendOrStop() {
+  if (listening() || (rec && recBits.length)) {
+    await finishTalking();
+    if (!$('#chatIn').value.trim()) { chatAdd('claude', 'I didn\'t catch that. Click 🎤 Talk and try again a little closer to the mic.', 'err'); return; }
+  }
+  sendChat();
+}
+$('#chatSend').onclick = sendOrStop;
+$('#chatMic').onclick = async () => { if (listening()) { await finishTalking(); $('#chatIn').focus(); } else startListening(); };
+$('#chatIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendOrStop(); } });
+/* Point while you talk (2026-12-04). While Ask Claude is open and you're talking or typing, a click on the
+   timeline doesn't edit: it drops a 📍 tag into your message right where you are ("end it here 📍2 clip 4 · 0:42").
+   Talking: the tag lands next to the word you were saying when you clicked (the speech helper says when each word was said).
+   Claude gets each tag with the item id and file, so "here" and "this one" are exact. */
+var recStart = 0, talkClicks = [], lastLive = null, pins = [], tagInfo = new Map();
+// Clicks on the timeline become 📍 pins only while you're talking or have words in the box.
+// With Ask Claude just open, a click should still move the red line so you can watch.
+const pointing = () => !$('#chatBox').hidden && !claudeBusy && (listening() || $('#chatIn').value.trim() !== '');
+setInterval(() => document.body.classList.toggle('pointing', !!P && pointing()), 250);
+function pointAt(e) {
+  const t = clamp(tlX(e) / pps, 0, total), b = e.target.closest('.blk');
+  const it = b ? findItem(b.dataset.id) : itemAt(t);
+  const n = it ? P.items.indexOf(it) + 1 : 0, nm = it ? (it.kind === 'clip' ? 'clip ' : 'photo ') + n : '';
+  let what, info;
+  if (b && b.dataset.role === 'over') { const ov = it.overlays[+b.dataset.k]; what = 'picture on top of ' + nm; info = `item ${it.id} overlay ${b.dataset.k}, ${ov.src}`; }
+  else if (b && b.dataset.role === 'text') { const tx = it.texts[+b.dataset.k]; what = 'words on ' + nm; info = `item ${it.id} text ${b.dataset.k}: "${[tx.a, tx.b].filter(Boolean).join(' / ').slice(0, 50)}"`; }
+  else if (e.target.closest('#rowMusic, #rowMusic2')) { what = 'the music'; info = 'the music' + (it ? `, during item ${it.id}` : ''); }
+  else if (e.target.closest('#rowSound') && it) { what = 'sound of ' + nm; info = `item ${it.id}, ${it.src}, its own sound (volume ${it.volume ?? 1})`; }
+  else if (it) { what = nm; info = `item ${it.id}, ${it.src}, ${(t - it._start).toFixed(1)} s into it`; }
+  else { what = 'the end'; info = 'after the last piece'; }
+  const tag = `📍${pins.length + 1} ${what} · ${fmt(t)}`;
+  tagInfo.set(tag, `[${info}]`);
+  return {t, tag};
+}
+function placePins() { pins.forEach(p => { p.el.style.left = (p.t * pps) + 'px'; }); }
+function clearPins() { pins.forEach(p => p.el.remove()); pins = []; tagInfo.clear(); }
+function placeTags(r) {
+  if (!r || typeof r === 'string') r = {text: r || '', words: []};
+  const words = r.words.length ? r.words.map(w => ({w: w.w, s: w.s})) : (r.text ? r.text.split(/\s+/).map(w => ({w, s: Infinity})) : []);
+  const out = [];
+  let k = 0; const clicks = talkClicks.slice().sort((a, b) => a.ms - b.ms);
+  words.forEach(w => { while (k < clicks.length && clicks[k].ms < w.s) out.push(clicks[k++].tag); out.push(w.w); });
+  while (k < clicks.length) out.push(clicks[k++].tag);
+  return out.join(' ');
+}
+function showLive() { const box = $('#chatIn'), s = placeTags(lastLive); if (s) { box.value = withPrefix(s); box.scrollTop = box.scrollHeight; } }
+function expandTags(msg) { tagInfo.forEach((info, tag) => { msg = msg.split(tag).join(tag + ' ' + info); }); return msg; }
+$('#timeline').addEventListener('pointerdown', e => {
+  if (!P || !pointing()) return;
+  e.preventDefault(); e.stopPropagation();
+  const p = pointAt(e), el = document.createElement('div');
+  el.className = 'pin'; el.innerHTML = `<b>📍${pins.length + 1}</b>`; $('#pins').appendChild(el);
+  pins.push({t: p.t, el}); placePins(); seek(p.t, true);
+  if (listening()) { talkClicks.push({ms: performance.now() - recStart, tag: p.tag}); showLive(); return; }
+  const box = $('#chatIn'), focused = document.activeElement === box;
+  const at = focused ? box.selectionEnd : box.value.length, before = box.value.slice(0, at), after = box.value.slice(at);
+  const ins = (before && !/\s$/.test(before) ? ' ' : '') + p.tag + (after && !/^\s/.test(after) ? ' ' : ' ');
+  box.value = before + ins + after; box.focus(); box.selectionStart = box.selectionEnd = (before + ins).length;
+}, true);
+$('#timeline').addEventListener('pointerdown', () => { if (!pointing() && document.activeElement === $('#chatIn')) $('#chatIn').blur(); }, true);
+$('#stage').addEventListener('pointerdown', () => { if (document.activeElement === $('#chatIn') && !$('#chatIn').value) $('#chatIn').blur(); }, true);
+$('#timeline').addEventListener('dblclick', e => { if (P && pointing()) { e.preventDefault(); e.stopPropagation(); } }, true);
+// Hold the Option key to talk to Claude, let go to send (2026-12-02). Space stays play/pause.
+let opt = null;  // {t0, other} while Option is held down
+addEventListener('keydown', e => {
+  if (e.key === 'Alt') {
+    if (e.repeat || opt || claudeBusy || !$('#motionModal').hidden || !$('#srcModal').hidden) return;
+    e.preventDefault();
+    opt = {t0: performance.now(), other: false, wasOn: listening()};
+    (async () => { if ($('#chatBox').hidden) await openChat(); if (opt && !listening()) await startListening(); })();
+  } else if (opt) opt.other = true;  // Option plus another key is a shortcut, not talking
+}, true);
+addEventListener('keyup', async e => {
+  if (e.key !== 'Alt' || !opt) return;
+  const o = opt; opt = null;
+  if (startingMic) await startingMic;
+  if (o.other) { if (!o.wasOn) cancelListening(); return; }
+  if (performance.now() - o.t0 < 350 && !o.wasOn) { cancelListening(); status('Hold Option down while you talk, then let go'); return; }
+  sendOrStop();
+}, true);
+addEventListener('blur', () => { if (opt) { opt = null; finishTalking(); } });  // switched away mid-talk: keep the words, don't send
+watchRender();
+
+/* ---------- wiring ---------- */
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { libTab = b.dataset.tab; document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b)); renderLibrary(); });
+$('#search').addEventListener('input', renderLibrary);
+$('#playBtn').onclick = () => togglePlay();
+$('#startBtn').onclick = () => seek(0);
+$('#undoBtn').onclick = doUndo; $('#redoBtn').onclick = doRedo;
+$('#splitBtn').onclick = split; $('#delBtn').onclick = del;
+$('#saveBtn').onclick = () => save(true);
+$('#zoom').oninput = e => { pps = +e.target.value; renderTimeline(); keepPlayheadVisible(); };
+// Pinch on the trackpad to zoom the timeline (2026-12-03). The browser reports a pinch as a scroll with Ctrl held,
+// so this also works with Ctrl + scroll wheel. The spot under your fingers stays put while everything zooms around it.
+$('#timeline').addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  const zs = $('#zoom'), lo = +zs.min || 1, hi = +zs.max || 200;
+  const tl = $('#timeline'), x = e.clientX - tl.getBoundingClientRect().left, t = (tl.scrollLeft + x) / pps;
+  pps = clamp(pps * Math.exp(-e.deltaY * 0.01), lo, hi);
+  zs.value = pps; renderTimeline();
+  tl.scrollLeft = Math.max(0, t * pps - x);
+}, {passive: false});
+// Safari sends pinches as "gesture" events instead
+let pinch0 = null;
+$('#timeline').addEventListener('gesturestart', e => { e.preventDefault(); pinch0 = {pps, x: e.clientX}; });
+$('#timeline').addEventListener('gesturechange', e => {
+  if (!pinch0) return; e.preventDefault();
+  const zs = $('#zoom'), tl = $('#timeline'), x = pinch0.x - tl.getBoundingClientRect().left, t = (tl.scrollLeft + x) / pps;
+  pps = clamp(pinch0.pps * e.scale, +zs.min || 1, +zs.max || 200); zs.value = pps; renderTimeline();
+  tl.scrollLeft = Math.max(0, t * pps - x);
+});
+$('#timeline').addEventListener('gestureend', () => { pinch0 = null; });
+$('#rowMain').addEventListener('dblclick', e => { if (!e.target.closest('.blk')) { sel = null; renderTimeline(); renderInspector(); } });
+addEventListener('resize', renderFrame);
+addEventListener('keydown', e => {
+  if (claudeBusy && !e.target.matches('textarea')) return;
+  // Space plays even from Ask Claude's box, as long as nothing is typed there yet
+  if (e.key === ' ' && e.target === $('#chatIn') && !e.target.value && !listening()) { e.preventDefault(); togglePlay(); return; }
+  if (e.target.matches('input,textarea,select')) { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); save(true); } return; }
+  if (!$('#projModal').hidden) return;  // My Projects is covering the editor
+  if (!$('#motionModal').hidden) { if (e.key === 'Escape') $('#mClose').click(); return; }
+  if (!$('#srcModal').hidden) {
+    const kk = e.key.toLowerCase(), v = $('#sVid');
+    if (kk === ' ') { e.preventDefault(); srcPlay(); }
+    else if (kk === 'i') $('#sSetIn').click(); else if (kk === 'o') $('#sSetOut').click();
+    else if (kk === 'escape') $('#sCancel').click(); else if (kk === 'enter') $('#sUse').click();
+    else if (kk === 'arrowleft' || kk === 'arrowright') { e.preventDefault(); v.pause(); v.currentTime = clamp(v.currentTime + (kk === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / FPS), 0, sCtx.d); }
+    return;
+  }
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); togglePlay(); }
+  else if ((e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
+  else if ((e.metaKey || e.ctrlKey) && k === 's') { e.preventDefault(); save(true); }
+  else if (k === 'b') split();
+  else if (k === 'delete' || k === 'backspace') { e.preventDefault(); del(); }
+  else if (k === 'arrowleft') { e.preventDefault(); seek(playhead - (e.shiftKey ? 1 : 1 / FPS)); }
+  else if (k === 'arrowright') { e.preventDefault(); seek(playhead + (e.shiftKey ? 1 : 1 / FPS)); }
+  else if (k === 'home') seek(0);
+  else if (k === 'escape') { sel = null; renderTimeline(); renderInspector(); }
+});
+addEventListener('beforeunload', () => { if (saveTimer) { navigator.sendBeacon?.(`/api/project?name=${NAME}&base=${VERSION}`, new Blob([cleanJSON()], {type: 'application/json'})); } });
+/* ---------- My Projects: a full-screen grid of projects, then of a project's videos (like Photos) ---------- */
+const fmtSize = b => b == null ? '' : b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB';
+let PROJECTS = [], pOpen = null;  // pOpen: the project whose videos are showing (null = all projects)
+const coverURL = (folder, video = '') => `/api/cover?folder=${encodeURIComponent(folder)}&video=${video}`;
+const tile = (cls, data, pic, name, sub) => `<div class="tile ${cls}" ${data}><div class="pic">${pic}</div><div class="name">${esc(name)}</div><div class="sub">${sub}</div></div>`;
+async function openProjects(folder = null) {
+  $('#projModal').hidden = false;
+  PROJECTS = await fetch('/api/myprojects').then(r => r.json());
+  showProjects(folder);
+}
+function showProjects(folder) {
+  pOpen = folder && PROJECTS.find(p => p.folder === folder);
+  $('#pBack').hidden = !pOpen;
+  $('#pClose').hidden = !P;
+  if (!pOpen) {
+    $('#pTitle').textContent = 'My Projects';
+    $('#pGrid').innerHTML = tile('add', 'data-newproject title="Start a new project"', '+', 'New project', '&nbsp;') +
+      PROJECTS.map(p => tile(p.status === 'archived' ? 'archived' : '', `data-folder="${esc(p.folder)}"`,
+        `<img src="${coverURL(p.folder)}" loading="lazy" alt="">` + (p.open ? '<span class="badge here">Open</span>' : p.status === 'archived' ? '<span class="badge">Archived</span>' : ''),
+        p.title, `${p.videos.length} video${p.videos.length === 1 ? '' : 's'}${p.bytes ? ' · ' + fmtSize(p.bytes) : ''}`)).join('');
+    $('#pFoot').innerHTML = '<span class="space">Measuring space…</span>';
+    showSpace();
+    return;
+  }
+  const p = pOpen;
+  $('#pTitle').textContent = p.title;
+  if (p.status === 'archived') {
+    $('#pGrid').innerHTML = p.videos.map(v => tile('archived', `data-video="${esc(v.name)}"`, `<img src="${coverURL(p.folder, v.name)}" loading="lazy" alt="">`, v.title, '&nbsp;')).join('');
+    $('#pFoot').innerHTML = '<button data-reopen>Open this project (takes about 10 minutes)</button>';
+    return;
+  }
+  $('#pGrid').innerHTML = tile('add', 'data-newvideo title="Start a new video in this project"', '+', 'New video', '&nbsp;') +
+    p.videos.map(v => tile('', `data-video="${esc(v.name)}"`,
+      `<img src="${coverURL(p.folder, v.name)}" loading="lazy" alt="">` + (p.open && v.name === NAME ? '<span class="badge here">Open</span>' : ''), v.title, '&nbsp;')).join('');
+  $('#pFoot').innerHTML = `<button data-finder>Show in Finder</button><button data-archive title="Make this project small to keep. You can open it again later.">Done with this project${p.bytes ? ' (' + fmtSize(p.bytes) + ')' : ''}</button>`;
+}
+// Space used, and "Free up space": clears leftover pieces from making finished videos (all rebuildable).
+async function showSpace() {
+  const r = await fetch('/api/space').then(r => r.json()).catch(() => null);
+  if (!r || pOpen || $('#projModal').hidden) return;
+  const can = r.leftovers > 100e6;
+  $('#pFoot').innerHTML = `<span class="space">Your projects use ${fmtSize(r.total)} · ${fmtSize(r.free_on_mac)} free on this Mac</span>` +
+    `<button data-free ${can ? '' : 'disabled'} title="Clears leftover pieces from making finished videos. Your photos, videos, edits and finished videos aren't touched.">` +
+    (can ? `Free up space (${fmtSize(r.leftovers)})` : 'Nothing to free up right now') + '</button>';
+}
+async function freeSpace(b) {
+  const r = await fetch('/api/space').then(r => r.json());
+  if (!confirm(`Free up ${fmtSize(r.leftovers)}?\n\nThis clears leftover pieces from making finished videos, in all your projects. ` +
+    `Your photos, videos, edits and finished videos aren't touched.\n\nThe next time you make a video, it takes a little longer.\n\n` +
+    `To make a project you're done with much smaller, open it and click "Done with this project."`)) return;
+  b.disabled = true; b.textContent = 'Freeing up space…';
+  const res = await fetch('/api/free-space', {method: 'POST'}).then(r => r.json()).catch(() => ({ok: false}));
+  if (!res.ok) { alert('Something went wrong. Nothing was lost.'); showSpace(); return; }
+  alert(`Freed ${fmtSize(res.freed)}.` + (res.skipped ? ' (A project that was busy making a video was skipped.)' : ''));
+  openProjects();
+}
+async function switchTo(folder, video) {
+  if (saveTimer) await save(false);
+  const r = await fetch('/api/open-project?folder=' + encodeURIComponent(folder), {method: 'POST'}).then(r => r.json()).catch(() => ({ok: false}));
+  if (!r.ok) { alert(r.error || 'That project could not be opened.'); return false; }
+  if (video !== undefined) location.href = '/' + (video ? '?p=' + video : '');
+  return true;
+}
+$('#projBtn').onclick = () => openProjects();
+$('#pClose').onclick = () => { if (P) $('#projModal').hidden = true; };
+$('#pBack').onclick = () => showProjects(null);
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#projModal').hidden) { pOpen ? showProjects(null) : $('#pClose').onclick(); } });
+$('#pGrid').onclick = async e => {
+  const t = e.target.closest('.tile'); if (!t) return;
+  if ('newproject' in t.dataset) {
+    const title = prompt('Name your new project:');
+    if (!title || !title.trim()) return;
+    const r = await fetch('/api/new-project?title=' + encodeURIComponent(title.trim()), {method: 'POST'}).then(r => r.json());
+    if (r.ok) location.href = '/';
+    return;
+  }
+  if (t.dataset.folder) return showProjects(t.dataset.folder);
+  const p = pOpen; if (!p) return;
+  if (p.status === 'archived') return $('#pFoot [data-reopen]').click();
+  if (t.dataset.video) return p.open ? (location.href = '/?p=' + t.dataset.video) : switchTo(p.folder, t.dataset.video);
+  if ('newvideo' in t.dataset) {
+    const name = prompt('Name the new video:', 'My new video'); if (name === null) return;
+    if (!p.open && !(await switchTo(p.folder))) return;
+    const r = await fetch('/api/new-video?title=' + encodeURIComponent(name), {method: 'POST'}).then(r => r.json());
+    if (r.ok) location.href = '/?p=' + r.name;
+  }
+};
+$('#pFoot').onclick = async e => {
+  const b = e.target.closest('button'), p = pOpen;
+  if (b && 'free' in b.dataset) return freeSpace(b);
+  if (!b || !p) return;
+  if ('reopen' in b.dataset) {
+    if (confirm(`Open "${p.title}"? It takes about 10 minutes to get ready.`)) switchTo(p.folder, '');
+    return;
+  }
+  if (!p.open && !(await switchTo(p.folder))) return;  // the buttons below work on the open project
+  if ('finder' in b.dataset) return fetch('/api/show-project', {method: 'POST'});
+  if ('archive' in b.dataset) {
+    const pl = await fetch('/api/archive-plan').then(r => r.json());
+    let msg = `Done with "${p.title}"?\n\n` +
+      `It keeps your videos and the ${pl.keep_count} photos and clips they use, and goes from ${fmtSize(pl.now_bytes)} to about ${fmtSize(pl.keep_bytes + pl.finished_bytes)}.\n\n` +
+      `The other ${pl.trash_count} photos and clips go to the Trash (they're still in Google Photos or wherever they came from).\n\n` +
+      `You can open it again any time.`;
+    if (pl.missing_songs.length) msg += `\n\n${pl.missing_songs.length} song(s) couldn't be found and won't be kept.`;
+    if (!confirm(msg)) return;
+    if (saveTimer) await save(false);
+    b.disabled = true; b.textContent = 'Putting it away…';
+    const r = await fetch('/api/archive', {method: 'POST'}).then(r => r.json()).catch(() => ({ok: false}));
+    if (!r.ok) { alert(r.error || 'Something went wrong. Nothing more was changed.'); b.disabled = false; return; }
+    location.reload();
+  }
+};
+function waitUntilReady(rd) {
+  if (rd.state === 'archived') { P = null; openProjects(); return; }  // pick a project (or reopen this one)
+  $('#readyCover').hidden = false;
+  $('#rTitle').textContent = `Getting "${rd.project}" ready to edit.`;
+  if (rd.state === 'failed') { $('#rProg').textContent = 'Something went wrong while getting it ready. Ask Claude to look at .helper/getting-ready.log in the project folder.'; return; }
+  $('#rProg').textContent = rd.total ? `${Math.min(rd.done, rd.total)} of ${rd.total} pictures made · ${rd.mins} min so far` : 'Starting…';
+  setTimeout(async () => {
+    const n = await fetch('/api/ready').then(r => r.json()).catch(() => rd);
+    if (n.state === 'ready') location.reload(); else waitUntilReady(n);
+  }, 3000);
+}
+
+/* ---------- ⓘ hover notes ---------- */
+const tipBox = document.createElement('div'); tipBox.id = 'tipBox'; tipBox.hidden = true; document.body.append(tipBox);
+document.addEventListener('mouseover', e => {
+  const i = e.target.closest && e.target.closest('.info[data-tip]');
+  if (!i) { tipBox.hidden = true; return; }
+  tipBox.textContent = i.dataset.tip; tipBox.hidden = false;
+  const r = i.getBoundingClientRect(), w = tipBox.offsetWidth, h = tipBox.offsetHeight;
+  tipBox.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px';
+  tipBox.style.top = (r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8) + 'px';
+});
+
+/* ---------- First-time tour: points at each part, one step at a time ---------- */
+const TOUR = [
+  ['#projBtn', 'Your projects', 'Every project and video lives here. Click + to start a new one.'],
+  ['#library', 'Your photos, videos and music', 'Drag anything onto the timeline to add it. Double-click a video to watch the whole thing. Add your own with the + button.'],
+  ['#viewer', 'The preview', 'Watch your edit here. Press the space bar to play and pause. The finished video looks sharper.'],
+  ['#timelineWrap', 'The timeline', 'Your video, left to right. Drag clips to reorder them and drag their ends to trim. Words, photos on top, sound and music each get a row.'],
+  ['#rowMain', 'Fine-tune a clip', 'Double-click a clip to pick the exact part you want, or to zoom in and slowly move the picture.'],
+  ['#tbEdit', 'Editing tools', 'Undo, history, split and delete. Shortcuts: ⌘Z undoes, B splits at the red line, Delete removes.'],
+  ['#inspector', 'Settings', 'Click anything on the timeline and its settings show here: sound, fades, color and words. Click a heading to open it. Hover over ⓘ for tips.'],
+  ['#chatBtn', 'Ask Claude', 'Tell Claude what you want changed, by typing or by holding the Option key and talking. Claude sees what you have selected.'],
+  ['#makeBtn', 'Make the video', 'When you like it, click here and pick a size. It lands in your Downloads folder.'],
+  ['#tourBtn', 'That\'s it', 'Click ? any time to see this again.'],
+];
+let tourAt = -1;
+function startTour() { $('#projModal').hidden = true; tourAt = 0; $('#tour').hidden = false; showTourStep(); }
+function endTour() { $('#tour').hidden = true; tourAt = -1; try { localStorage.setItem('tourDone', '1'); } catch (e) {} }
+function showTourStep() {
+  const [q, title, text] = TOUR[tourAt], el = $(q);
+  if (!el) return tourAt < TOUR.length - 1 ? (tourAt++, showTourStep()) : endTour();
+  const r = el.getBoundingClientRect(), pad = 6, hole = $('#tourHole'), bub = $('#tourBubble');
+  Object.assign(hole.style, {left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px'});
+  $('#tourT').textContent = title; $('#tourP').textContent = text;
+  $('#tourN').textContent = `${tourAt + 1} of ${TOUR.length}`;
+  $('#tourBack').hidden = tourAt === 0;
+  $('#tourNext').textContent = tourAt === TOUR.length - 1 ? 'Done' : 'Next';
+  const bw = 300, bh = bub.offsetHeight || 150;
+  let top = r.bottom + 14, left = r.left + r.width / 2 - bw / 2;          // below it if there's room...
+  if (top + bh > innerHeight - 10) top = r.top - bh - 14;                 // ...otherwise above
+  if (top < 10) { top = clamp(r.top + r.height / 2 - bh / 2, 10, innerHeight - bh - 10); left = r.right + 14 > innerWidth - bw - 10 ? r.left - bw - 14 : r.right + 14; }  // big areas: beside it
+  bub.style.left = clamp(left, 10, innerWidth - bw - 10) + 'px'; bub.style.top = top + 'px';
+}
+$('#tourNext').onclick = () => { if (tourAt >= TOUR.length - 1) return endTour(); tourAt++; showTourStep(); };
+$('#tourBack').onclick = () => { if (tourAt > 0) { tourAt--; showTourStep(); } };
+$('#tourSkip').onclick = endTour;
+$('#tourBtn').onclick = startTour;
+// Settings (the gear), with My style: your taste for every video, in every project
+async function openSettings() {
+  const st = await fetch('/api/settings').then(r => r.json()).catch(() => ({}));
+  let el = $('#setBox');
+  if (!el) { el = document.createElement('div'); el.id = 'setBox'; document.body.appendChild(el); }
+  el.hidden = false;
+  el.innerHTML = `<div class="sb"><button class="x" data-close title="Close">✕</button>
+    <h3>⚙ Settings</h3>
+    <label class="big"><b>My style</b><span>Your taste for every video, one line each. Claude follows it in every project, and adds to it when you say things like "I always like..."</span>
+      <textarea id="setStyle" rows="7" placeholder="Short clips, 3 to 5 seconds&#10;Calm, warm music. No cheesy songs&#10;Titles in white, simple and clean&#10;No zoom-in effects on photos&#10;End on a happy moment">${esc(st.my_style || '')}</textarea></label>
+    <label><b>Your name</b><span>What Claude calls you.</span><input id="setName" value="${esc(st.your_name || '')}"></label>
+    <label><b>Music folder</b><span>Where your songs are. Claude picks music from here.</span>
+      <span class="frow"><input id="setMusic" value="${esc(st.music_folder || '')}"><button class="mini" data-pick-music>Choose…</button></span></label>
+    <label class="check"><input type="checkbox" id="setDl"${st.copy_to_downloads !== false ? ' checked' : ''}> Also put finished videos in Downloads</label>
+    <div class="row"><button class="primary" data-save>Save</button><span class="saved"></span></div></div>`;
+  el.querySelector('[data-close]').onclick = () => { el.hidden = true; };
+  el.onclick = e => { if (e.target === el) el.hidden = true; };
+  el.querySelector('[data-pick-music]').onclick = async () => {
+    const r = await fetch('/api/pick-folder', {method: 'POST'}).then(r => r.json()).catch(() => ({}));
+    if (r.path) $('#setMusic').value = r.path;
+  };
+  el.querySelector('[data-save]').onclick = async () => {
+    await fetch('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+      my_style: $('#setStyle').value, your_name: $('#setName').value.trim(), music_folder: $('#setMusic').value.trim(),
+      copy_to_downloads: $('#setDl').checked})});
+    el.querySelector('.saved').textContent = '✓ Saved. Claude uses it from your next message.';
+    setTimeout(() => { el.hidden = true; }, 1400);
+  };
+  $('#setStyle').focus();
+}
+$('#setBtn').onclick = openSettings;
+addEventListener('resize', () => { if (tourAt >= 0) showTourStep(); });
+addEventListener('keydown', e => {
+  if (tourAt < 0) return;
+  if (e.key === 'Escape') endTour(); else if (e.key === 'ArrowRight' || e.key === 'Enter') $('#tourNext').click(); else if (e.key === 'ArrowLeft') $('#tourBack').click();
+  e.preventDefault(); e.stopImmediatePropagation();  // no editing shortcuts while the tour is showing
+}, true);
+function maybeFirstTour() { let done = false; try { done = !!localStorage.getItem('tourDone'); } catch (e) {} if (!done) setTimeout(startTour, 600); }
+
+load();

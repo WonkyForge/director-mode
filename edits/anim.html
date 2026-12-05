@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Draws one animated title (editor/titles.js) on a see-through 1920 x 1080 page.
+     edits/render.py opens this, calls pose(t) for every frame and saves a picture of each. -->
+<style>*{margin:0;padding:0;box-sizing:border-box}html,body{width:1920px;height:1080px;overflow:hidden;background:transparent}</style>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@600;800&family=Noto+Sans+SC:wght@700&display=swap" rel="stylesheet">
+<script src="../editor/titles.js"></script>
+</head><body><div id="root"></div>
+<script>
+const q = new URLSearchParams(location.search);
+const tx = {type: q.get('type'), a: q.get('a') || '', b: q.get('b') || '', c: q.get('c') || '', len: +q.get('len') || 4};
+const css = document.createElement('style'); css.textContent = titleCSS('../editor/fonts/'); document.head.appendChild(css);
+// Tall and Square (2026-12-04): same frame rule as edits/overlay.html
+const W = +q.get('w') || 1920, H = +q.get('h') || 1080, DW = W / H >= 1.5 ? 1920 : 1280, R = document.getElementById('root');
+document.documentElement.style.width = document.body.style.width = W + 'px'; document.documentElement.style.height = document.body.style.height = H + 'px';
+Object.assign(R.style, {position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: `scale(${W / DW})`});
+R.style.setProperty('--dw', DW + 'px'); R.style.setProperty('--dh', Math.round(DW * H / W) + 'px');
+window.ready = (async () => {
+  window.pose = buildTitle(document.getElementById('root'), tx);
+  await document.fonts.ready;  // wait for any font a title uses
+  return true;
+})();
+</script></body></html>

@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+"""Setup helper: gets this Mac ready for Director Mode.
+
+    python3 setup.py           set up everything that's missing (safe to run again any time)
+    python3 setup.py check     only look, change nothing
+    python3 setup.py update    get the newest version (keeps your own changes)
+
+It uses helper programs already on the Mac when it finds them. Anything missing goes inside this
+folder's own .tools folder, so nothing is spread around the Mac, no password is needed, and
+deleting the editor folder removes it all. The two things that live elsewhere, like any Mac app:
+the Mac app (in Applications) and a small note that teaches Claude about the editor (~/.claude/skills).
+SETUP.md tells Claude how to walk a person through this.
+Uses only what comes with Python 3, so it runs on a brand new Mac.
+"""
+import argparse, hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent
+TOOLS = ROOT / ".tools"
+ENV = TOOLS / "env"            # ffmpeg, whisper, and a Python with Playwright, from conda-forge
+MAMBA = TOOLS / "mamba"        # the small installer that fetches them (micromamba)
+BROWSERS = TOOLS / "browsers"  # the render browser (draws the words on screen)
+MODEL = TOOLS / "whisper-model.bin"
+MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin"
+MODEL_SHA = "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"
+STATUS = TOOLS / "setup-status.json"
+SKILL_DIR = pathlib.Path.home() / ".claude" / "skills" / "director-mode"
+CLAUDE_INSTALL = "https://claude.ai/install.sh"
+# Where updates come from: the editor's GitHub page. A copy made with git clone already knows it;
+# this is for copies that came as a zip. (AVE_UPDATE_FROM overrides it, for testing.)
+UPDATE_FROM = os.environ.get("AVE_UPDATE_FROM") or "https://github.com/markmichal/director-mode.git"
+
+# Free starter songs, so a first video isn't silent. All are public domain (CC0): free for any use,
+# no credit needed. They come from the Internet Archive when someone sets up, so this folder never
+# hands the files around itself. Each: (feel, song name, artist, Internet Archive item, file, fingerprint).
+STARTER_FOLDER = "Free Starter Songs"
+STARTER = [
+    ("Upbeat", "Go to the Picnic", "Loyalty Freak Music", "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839",
+     "Loyalty_Freak_Music_-_01_-_Go_to_the_Picnic.mp3", "dbeaad7bb137f39f5d3e7ee5c83b2ac53f4963cc92f3d3fe6321c490e1760cf1"),
+    ("Upbeat", "Sweet Sun", "Loyalty Freak Music", "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839",
+     "Loyalty_Freak_Music_-_04_-_Sweet_Sun.mp3", "0e78c97159d005e5727fb8c406c1613047f17bfe74450d37e941dafbfe0975fa"),
+    ("Upbeat", "Ice Cream with You", "Loyalty Freak Music", "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839",
+     "Loyalty_Freak_Music_-_05_-_Ice_Cream_with_you.mp3", "3c4f6ee9c73ce0a3d2bbb545e0f5b050f5e6c1561b6518f758388e09ffaa59d9"),
+    ("Upbeat", "Yippee", "Loyalty Freak Music", "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839",
+     "Loyalty_Freak_Music_-_08_-_Yippee_.mp3", "6e227853ce8ef7094aa3847f62e8c032794ff45a46d5e3d510d69eccc8b6d564"),
+    ("Calm", "Red Hair, Blue Sky", "Monplaisir", "Monplaisir-RelaxingUkulele",
+     "Monplaisir - Relaxing Ukulele - 01 Red Hair, Blue Sky.mp3", "e9c8d873a8aff3c4993785ea4527ed137e14a7679bb054ee835ed26c5584f190"),
+    ("Calm", "Sincere Love", "Monplaisir", "Monplaisir-RelaxingUkulele",
+     "Monplaisir - Relaxing Ukulele - 02 Sincere Love.mp3", "45075923658644b3a06eaf77083d884b1f44c3324248691f1e783c7353d1ceb8"),
+    ("Calm", "On the Road", "Monplaisir", "Monplaisir-RelaxingUkulele",
+     "Monplaisir - Relaxing Ukulele - 06 On the road, looking at your feet.mp3", "ad02eca7c7dfb8b3d014bd0936a669022b4c33119e7605785c55307466480108"),
+    ("Calm", "Sugar and Coffee", "Loyalty Freak Music", "loyalty-freak-music-lofi-ambient-songs",
+     "Loyalty Freak Music - LOFI AMBIENT SONGS ! - 08 Lack of Color - Sugar and coffee.mp3", "e78b083a8bb3a81e86c7a294b44c1ce60b4edf9e3d81061f67d14eb72901e025"),
+    ("Heartfelt", "No Place Like Home", "Monplaisir", "Monplaisir-AmericanDreamsOriginalSoundtrack",
+     "Monplaisir - American Dreams Original Soundtrack - 02 There is no place like Home.mp3", "3459c69966ce654d7c608517b4cd596c8e1162bb56c6bca86fea41a086c0f0cb"),
+    ("Heartfelt", "To Start Again", "Monplaisir", "Monplaisir-AmericanDreamsOriginalSoundtrack",
+     "Monplaisir - American Dreams Original Soundtrack - 17 To Start Again.mp3", "e6c304cdf7e7449006873ac7fdaf1182022160aefc44918f03f1d873340c0948"),
+    ("Heartfelt", "Brotherhood", "Monplaisir", "Monplaisir-AmericanDreamsOriginalSoundtrack",
+     "Monplaisir - American Dreams Original Soundtrack - 15 Brotherhood.mp3", "44e1bd41ed2cd67449214c159b71afc4f23f9101fccfbaeab59204c638d3b5c3"),
+    ("Heartfelt", "The Rise, the Walk, the Hope", "Monplaisir",
+     "monplaisirchillandambiantsongsfrommonplaisirciesprojectsundercreativecommons0andpublicdomain",
+     "Monplaisir_-_05_-_Sky_5__The_Rise_The_Walk_The_Hope.mp3", "87592e22b700727812c2e8736c91927df0d91bf42fc4210de035729ebcaece8d"),
+]
+
+sys.path.insert(0, str(ROOT / "edits"))
+import tools  # noqa: E402  (where the helper programs are; also puts .tools on PATH)
+
+
+def say(line=""):
+    print(line, flush=True)
+
+
+def run(cmd, timeout=None, env=None, cwd=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+
+
+def download(url, dest, what, sha=None):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    req = urllib.request.Request(url, headers={"User-Agent": "director-mode-setup"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        got, shown, h = 0, -1, hashlib.sha256()
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk); h.update(chunk); got += len(chunk)
+            if total:
+                pct = got * 100 // total // 10 * 10
+                if pct != shown and pct % 20 == 0:
+                    say(f"    {what}: {pct}%"); shown = pct
+    if sha and h.hexdigest() != sha:
+        part.unlink()
+        raise RuntimeError(f"{what} didn't download correctly (it doesn't match). Try again.")
+    part.replace(dest)
+
+
+# ---------- each piece: check() says (ready, note); fix() sets it up ----------
+
+def check_mac():
+    if sys.platform != "darwin":
+        return False, "The editor runs on a Mac only for now."
+    ver = tuple(int(x) for x in (platform.mac_ver()[0] or "0").split(".")[:2] + ["0"])[:2]
+    if ver < (13, 0):
+        return False, f"This Mac has macOS {platform.mac_ver()[0]}; the editor needs macOS 13 (Ventura) or newer."
+    free = shutil.disk_usage(str(ROOT)).free / 1e9
+    chip = "Apple chip" if platform.machine() == "arm64" else "Intel chip"
+    if free < 3:
+        return False, f"Only {free:.1f} GB free. Setup needs about 3 GB (and videos need room too)."
+    return True, f"macOS {platform.mac_ver()[0]}, {chip}, {free:.0f} GB free"
+
+
+def check_ffmpeg():
+    ff, fp = tools.find("ffmpeg"), tools.find("ffprobe")
+    if ff and fp:
+        return True, f"found ({where(ff)})"
+    return False, "missing"
+
+
+def check_whisper():
+    w = tools.find("whisper-cli")
+    return (True, f"found ({where(w)})") if w else (False, "missing")
+
+
+def check_model():
+    m = tools.whisper_model()
+    return (True, f"found ({where(m)})") if m else (False, "missing")
+
+
+def render_test(py, env=None):
+    code = ("from playwright.sync_api import sync_playwright\n"
+            "with sync_playwright() as p:\n b = p.chromium.launch(); b.close()\nprint('OK')")
+    c, out = run([py, "-c", code], timeout=90, env=env)
+    return c == 0 and "OK" in out, out
+
+
+def check_render():
+    py = tools.render_python()
+    if py == sys.executable:
+        return False, "missing"
+    ok, out = render_test(py)
+    if ok:
+        return True, f"found ({where(py)})"
+    return False, "the browser part is missing" if "Executable doesn't exist" in out or "install" in out else "not working yet"
+
+
+def claude_env():
+    # A copy of the surroundings without the marks of the Claude that's running this, so the test is like the editor's
+    return {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDECODE", "CLAUDE_CODE_"))}
+
+
+def check_claude():
+    c = tools.find("claude") or (tools.claude() if pathlib.Path(tools.claude()).exists() else None)
+    if not c:
+        return False, "missing"
+    code, out = run([c, "-p", "Reply with just the word OK", "--output-format", "json", "--strict-mcp-config",
+                     "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "local"],
+                    timeout=120, env=claude_env(), cwd=tempfile.gettempdir())
+    try:
+        res = json.loads(out.strip().splitlines()[-1])
+        if not res.get("is_error"):
+            return True, f"found and signed in ({where(c)})"
+    except (ValueError, IndexError):
+        pass
+    return False, "needs sign-in"
+
+
+def check_settings():
+    import importlib
+    if not (ROOT / "settings.json").exists():
+        return False, "missing"
+    import settings  # noqa
+    importlib.reload(settings)
+    if not settings.PROJECTS.exists():
+        return False, "My Video Projects folder missing"
+    return True, f"projects go in {settings.PROJECTS}"
+
+
+def starter_dir():
+    import importlib, settings
+    importlib.reload(settings)
+    return settings.MUSIC / STARTER_FOLDER
+
+
+def check_music():
+    if not (ROOT / "settings.json").exists():
+        return False, "missing"
+    d = starter_dir()
+    have = sum((d / feel / f"{name}.m4a").exists() for feel, name, *_ in STARTER)
+    if have == len(STARTER):
+        return True, f"{have} free songs ({where(d)})"
+    return False, "missing" if not have else f"{have} of {len(STARTER)} songs"
+
+
+def check_skill():
+    f = SKILL_DIR / "SKILL.md"
+    if f.exists() and str(ROOT) in f.read_text():
+        return True, f"installed ({where(f)})"
+    return False, "missing"
+
+
+def app_path(folder):
+    return pathlib.Path(folder).expanduser() / "Director Mode.app"
+
+
+def check_app(folder):
+    for d in ([folder] if folder else ["/Applications", "~/Applications"]):
+        a = app_path(d)
+        txt = a / "Contents" / "Resources" / "editor-folder.txt"
+        if txt.exists() and pathlib.Path(txt.read_text().strip()).resolve() == ROOT:
+            return True, f"installed ({where(a)})"
+    return False, "missing"
+
+
+def where(p):
+    p = str(p)
+    if p.startswith(str(ROOT)):
+        return "inside the editor folder"
+    return p.replace(str(pathlib.Path.home()), "~")
+
+
+# ---------- setting things up ----------
+
+def micromamba():
+    mm = MAMBA / "bin" / "micromamba"
+    if not mm.exists():
+        plat = "osx-arm64" if platform.machine() == "arm64" else "osx-64"
+        say("    Getting the installer (micromamba, about 15 MB)...")
+        with tempfile.TemporaryDirectory() as d:
+            t = pathlib.Path(d) / "mm.tar.bz2"
+            download(f"https://micro.mamba.pm/api/micromamba/{plat}/latest", t, "installer")
+            with tarfile.open(t) as tf:
+                member = tf.getmember("bin/micromamba")
+                tf.extract(member, str(MAMBA))
+        mm.chmod(0o755)
+    return mm
+
+
+def conda_install(pkgs):
+    """Fetch packages from conda-forge (a big free library of open-source programs) into .tools/env."""
+    mm = micromamba()
+    env = {**os.environ, "MAMBA_ROOT_PREFIX": str(MAMBA)}
+    verb = "install" if (ENV / "conda-meta").exists() else "create"
+    say(f"    Downloading {', '.join(pkgs)} (a few hundred MB, can take several minutes)...")
+    code, out = run([str(mm), verb, "-y", "-p", str(ENV), "-c", "conda-forge", "--override-channels"] + pkgs, env=env)
+    if code:
+        raise RuntimeError("The download didn't finish:\n" + out[-800:])
+    run([str(mm), "clean", "-a", "-y"], env=env)  # throw away the downloaded package files, keep what's installed
+    # whisper's program has gone by a few names; make sure "whisper-cli" works
+    b = TOOLS / "bin"
+    b.mkdir(parents=True, exist_ok=True)
+    if not (ENV / "bin" / "whisper-cli").exists():
+        for alt in ("whisper-cpp", "whisper", "main"):
+            if (ENV / "bin" / alt).exists() and not (b / "whisper-cli").exists():
+                (b / "whisper-cli").symlink_to(ENV / "bin" / alt)
+
+
+def fix_tools(need):
+    pkgs = []
+    if "ffmpeg" in need:
+        pkgs.append("ffmpeg")
+    if "whisper" in need:
+        pkgs.append("whisper.cpp")
+    if "render" in need and not (ENV / "bin" / "python").exists():
+        pkgs += ["python=3.12", "pip"]
+    if pkgs:
+        conda_install(pkgs)
+    if "render" in need:
+        py = tools.render_python()
+        if run([py, "-c", "import playwright"])[0]:
+            # conda-forge's "playwright" is the Node.js one, so the Python one comes from PyPI (Python's package library)
+            say("    Getting Playwright for Python...")
+            code, out = run([py, "-m", "pip", "install", "--disable-pip-version-check", "-q", "playwright"])
+            if code:
+                raise RuntimeError("Playwright didn't install:\n" + out[-800:])
+        own = py.startswith(str(TOOLS))
+        env = dict(os.environ)
+        if own:
+            env["PLAYWRIGHT_BROWSERS_PATH"] = str(BROWSERS)
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(BROWSERS)
+        say("    Getting the browser that draws the words on screen (about 100 MB)...")
+        code, out = run([py, "-m", "playwright", "install", "chromium", "--only-shell"], env=env)
+        if code:
+            raise RuntimeError("The browser didn't install:\n" + out[-800:])
+
+
+def fix_model():
+    say("    Downloading the speech-to-words model (about 490 MB)...")
+    download(MODEL_URL, MODEL, "speech model", sha=MODEL_SHA)
+
+
+def fix_claude():
+    if not (tools.find("claude") or pathlib.Path(tools.claude()).exists()):
+        say("    Installing Claude Code (Anthropic's official installer)...")
+        code, out = run(["/bin/bash", "-c", f"curl -fsSL {CLAUDE_INSTALL} | bash"], timeout=600)
+        if code:
+            raise RuntimeError("Claude Code didn't install:\n" + out[-800:])
+    # Signing in is the person's own step (SETUP.md explains it), so nothing more to do here
+
+
+def fix_settings():
+    s = ROOT / "settings.json"
+    if not s.exists():
+        shutil.copy(ROOT / "settings.example.json", s)
+    import importlib, settings
+    importlib.reload(settings)
+    settings.PROJECTS.mkdir(parents=True, exist_ok=True)
+
+
+def fix_music():
+    """Downloads each missing song, checks it's the right file, and evens out the loudness so they all match."""
+    import urllib.parse
+    d = starter_dir()
+    ff = tools.ffmpeg()
+    say(f"    Downloading {len(STARTER)} free starter songs (about 50 MB)...")
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (feel, name, artist, item, file, sha) in enumerate(STARTER, 1):
+            out = d / feel / f"{name}.m4a"
+            if out.exists():
+                continue
+            raw = pathlib.Path(tmp) / f"song{i}.mp3"
+            download(f"https://archive.org/download/{item}/{urllib.parse.quote(file)}", raw, name, sha=sha)
+            code, info = run([ff, "-hide_banner", "-i", str(raw), "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+                              "-f", "null", "-"], timeout=300)
+            try:
+                m = json.loads(info[info.rindex("{"):info.rindex("}") + 1])
+                norm = (f"loudnorm=I=-16:TP=-1.5:LRA=11:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+                        f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
+            except (ValueError, KeyError):
+                norm = "loudnorm=I=-16:TP=-1.5:LRA=11"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            part = out.with_name(out.stem + ".part.m4a")
+            code, info = run([ff, "-hide_banner", "-y", "-i", str(raw), "-map", "0:a", "-vn", "-af", norm, "-ar", "44100", "-c:a", "aac",
+                              "-b:a", "192k", "-metadata", f"title={name}", "-metadata", f"artist={artist}",
+                              "-metadata", "comment=Public domain (CC0), free for any use", str(part)], timeout=300)
+            if code:
+                raise RuntimeError(f"Couldn't get {name} ready:\n" + info[-500:])
+            part.replace(out)
+            say(f"    {i} of {len(STARTER)}: {feel} / {name}")
+    lines = ["Free starter songs for Director Mode", "",
+             "All of these are public domain (CC0): free to use in any video, even ones you post or sell,",
+             "and no credit is needed. Add your own songs any time; they show up in the editor too.", ""]
+    for feel, name, artist, item, *_ in STARTER:
+        lines.append(f"{feel} / {name}, by {artist}: https://archive.org/details/{item}")
+    (d / "About these songs.txt").write_text("\n".join(lines) + "\n")
+
+
+def retire_old_name():
+    """The editor used to be called "AI Video Editor". Move that app and skill to the Trash if they belong to this folder."""
+    trash = pathlib.Path.home() / ".Trash"
+    stamp = time.strftime("%Y-%m-%d")
+    olds = []
+    for d in ("/Applications", "~/Applications"):
+        a = pathlib.Path(d).expanduser() / "AI Video Editor.app"
+        txt = a / "Contents" / "Resources" / "editor-folder.txt"
+        if txt.exists() and pathlib.Path(txt.read_text().strip()).resolve() == ROOT:
+            olds.append((a, f"AI Video Editor (old, replaced {stamp}).app"))
+    sk = pathlib.Path.home() / ".claude" / "skills" / "ai-video-editor"
+    if (sk / "SKILL.md").exists() and str(ROOT) in (sk / "SKILL.md").read_text():
+        olds.append((sk, f"ai-video-editor skill (old, replaced {stamp})"))
+    for src, name in olds:
+        try:
+            trash.mkdir(exist_ok=True)
+            shutil.move(str(src), str(trash / name))
+            say(f"    Moved the old-named {src.name} to the Trash (it's called Director Mode now).")
+        except OSError as e:
+            say(f"    Couldn't move the old {src.name} to the Trash: {e}")
+
+
+def fix_skill():
+    SKILL_DIR.mkdir(parents=True, exist_ok=True)
+    text = (ROOT / "setup" / "skill-template.md").read_text().replace("{EDITOR}", str(ROOT))
+    (SKILL_DIR / "SKILL.md").write_text(text)
+
+
+def fix_app(folder):
+    if not shutil.which("swiftc"):
+        raise RuntimeError("Building the Mac app needs Apple's command line tools. "
+                           "Double-click \"Open Director Mode.command\" in the editor folder instead.")
+    cmd = ["/bin/zsh", str(ROOT / "app" / "make-app.sh")] + ([str(pathlib.Path(folder).expanduser())] if folder else [])
+    code, out = run(cmd, timeout=600)
+    if code:
+        raise RuntimeError("The Mac app didn't build:\n" + out[-800:])
+
+
+# ---------- getting the newest version (python3 setup.py update) ----------
+# The person's own changes (often made by their Claude) are saved first as "My changes", then the new
+# version is merged in. Their settings, style notes, music and projects aren't part of this at all.
+# If an update and their changes touch the same lines, nothing is changed and it says which files clash.
+
+def git(*args, check=False):
+    code, out = run(["git", "-c", "user.name=Director Mode", "-c", "user.email=editor@localhost",
+                     "-c", "advice.detachedHead=false", *args], timeout=600, cwd=ROOT)
+    if check and code:
+        raise RuntimeError("git " + " ".join(args[:2]) + " didn't work:\n" + out[-600:])
+    return code, out.strip()
+
+
+def name_for_saves():
+    """git won't save without a name. If this copy has none, give it a plain one (only for this folder)."""
+    if not git("config", "--get", "user.email")[1]:
+        run(["git", "config", "user.name", "Director Mode"], cwd=ROOT)
+        run(["git", "config", "user.email", "editor@localhost"], cwd=ROOT)
+
+
+def save_my_changes(why):
+    git("add", "-A", check=True)
+    if git("diff", "--cached", "--quiet")[0]:
+        git("commit", "-q", "-m", f"My changes ({why}, {time.strftime('%Y-%m-%d')})", check=True)
+        return True
+    return False
+
+
+def adopt(source):
+    """A copy from a zip has no history. Find the version it came from, then save its differences as My changes."""
+    say("    This copy came as a zip, so first finding which version it is...")
+    git("init", "-q", "-b", "main", check=True)
+    git("remote", "add", "origin", source, check=True)
+    git("fetch", "-q", "origin", check=True)
+    git("add", "-A", check=True)
+    mine = git("write-tree", check=True)[1]
+    best = None
+    for c in git("rev-list", "--max-count=300", "origin/HEAD" if git("rev-parse", "-q", "--verify", "origin/HEAD")[0] == 0 else "origin/main")[1].split():
+        n = len(git("diff", "--name-only", c, mine)[1].splitlines())
+        if best is None or n < best[1]:
+            best = (c, n)
+        if n == 0:
+            break
+    if not best:
+        raise RuntimeError("Couldn't find any version of the editor at " + source)
+    git("reset", "-q", "--soft", best[0], check=True)
+    if save_my_changes("from before updates were set up"):
+        say(f"    Found it. {best[1]} file(s) here were changed from that version; saved them as your changes.")
+
+
+def busy():
+    code, out = run(["pgrep", "-f", "edits/render.py"])
+    return code == 0
+
+
+def update():
+    say("Director Mode: getting the newest version")
+    if not shutil.which("git") or run(["git", "--version"])[0]:
+        say("NEEDS ATTENTION: Updates need Apple's command line tools (git). If a window asks to install them, click Install, then try again.")
+        return 1
+    if busy():
+        say("NEEDS ATTENTION: A video is being made right now. Try again when it's done.")
+        return 1
+    has_git = (ROOT / ".git").exists()
+    source = (git("remote", "get-url", "origin")[1] if has_git and git("remote", "get-url", "origin")[0] == 0 else "") or UPDATE_FROM
+    if not source:
+        say("NEEDS ATTENTION: This copy doesn't know where updates come from yet (no GitHub link).")
+        return 1
+    try:
+        if not has_git:
+            adopt(source)
+        elif (ROOT / ".git" / "MERGE_HEAD").exists():
+            say("NEEDS ATTENTION: An earlier update is still being fitted together with your changes. Finish it "
+                "(git add -A, then git commit --no-edit) or undo it (git merge --abort), then update again.")
+            return 1
+        name_for_saves()
+        if save_my_changes("saved before updating"):
+            say("    Saved your own changes first, so nothing of yours gets lost.")
+        git("fetch", "-q", "origin", check=True)
+        new = "origin/HEAD" if git("rev-parse", "-q", "--verify", "origin/HEAD")[0] == 0 else "origin/main"
+        before = git("rev-parse", "HEAD", check=True)[1]
+        coming = git("log", "--oneline", "--no-merges", f"HEAD..{new}")[1].splitlines()
+        if not coming:
+            say("ALL SET: You already have the newest version.")
+            return 0
+        say(f"    {len(coming)} update(s) to bring in...")
+        code, out = git("merge", "--no-edit", "-q", new)
+        if code:
+            clash = git("diff", "--name-only", "--diff-filter=U")[1].splitlines()
+            git("merge", "--abort")
+            say("CLASH: The update and your own changes both changed the same part of: " + ", ".join(clash or ["(unknown)"]))
+            say("Nothing was changed. SETUP.md (Updating) says how Claude can fit them together.")
+            return 2
+    except RuntimeError as e:
+        say(f"NEEDS ATTENTION: {e}")
+        return 1
+    say("    What's new:")
+    for line in coming[:15]:
+        say("      " + line.split(" ", 1)[-1])
+    changed = git("diff", "--name-only", before, "HEAD")[1].splitlines()
+    say()
+    say("Checking that everything the new version needs is here...")
+    code, out = run([sys.executable, str(ROOT / "setup.py"), "--skip-claude", "--skip-skill"], timeout=3600)
+    print(out.strip().splitlines()[-1] if out.strip() else "", flush=True)
+    if any(f.startswith("app/") for f in changed) and shutil.which("swiftc"):
+        run(["/bin/zsh", str(ROOT / "app" / "make-app.sh")], timeout=600)
+    retire_old_name()
+    if check_skill()[0]:  # only if it points to this copy
+        fix_skill()  # the note that teaches Claude about the editor may have changed too
+    say("UPDATED: Quit the Director Mode app and open it again to use the new version.")
+    return 0
+
+
+# ---------- the order things happen in ----------
+
+def steps(a):
+    s = [
+        ("mac", "This Mac", check_mac, None),
+        ("ffmpeg", "Video tools (ffmpeg)", check_ffmpeg, "tools"),
+        ("whisper", "Speech to words (whisper)", check_whisper, "tools"),
+        ("render", "Words-on-screen drawer (Playwright)", check_render, "tools"),
+        ("model", "Speech-to-words model", check_model, fix_model),
+        ("settings", "Settings and My Video Projects folder", check_settings, fix_settings),
+    ]
+    if not a.skip_music:
+        s.append(("music", "Free starter songs", check_music, fix_music))
+    if not a.skip_claude:
+        s.append(("claude", "Claude Code (for the Ask Claude button)", check_claude, fix_claude))
+    if not a.skip_skill:
+        s.append(("skill", "Note that teaches Claude about the editor", check_skill, fix_skill))
+    if not a.skip_app:
+        s.append(("app", "Director Mode app", lambda: check_app(a.apps_folder), lambda: fix_app(a.apps_folder)))
+    return s
+
+
+def main():
+    p = argparse.ArgumentParser(description="Get this Mac ready for Director Mode.")
+    p.add_argument("what", nargs="?", default="setup", choices=["setup", "check", "update"])
+    p.add_argument("--apps-folder", help="where the Mac app goes (normally Applications)")
+    p.add_argument("--skip-music", action="store_true", help="don't download the free starter songs")
+    p.add_argument("--skip-claude", action="store_true")
+    p.add_argument("--skip-skill", action="store_true")
+    p.add_argument("--skip-app", action="store_true")
+    a = p.parse_args()
+    if a.what == "update":
+        sys.exit(update())
+    fixing = a.what == "setup"
+    start = time.time()
+    say("Director Mode setup" + ("" if fixing else ": checking only, changing nothing"))
+    say(f"Editor folder: {ROOT}")
+    say()
+
+    results = {}
+    plan = steps(a)
+    for key, label, check, _ in plan:
+        ok, note = check()
+        results[key] = {"ok": ok, "note": note, "label": label}
+        say(f"{'✓' if ok else '✗'} {label}: {note}")
+        if key == "mac" and not ok:
+            fixing = False  # nothing else can work
+
+    if fixing:
+        need = [k for k, v in results.items() if not v["ok"]]
+        if need:
+            say()
+            say("Setting up what's missing...")
+        retire_old_name()
+        if any(k in need for k in ("ffmpeg", "whisper", "render")):
+            try:
+                fix_tools(need)
+            except Exception as e:  # noqa: BLE001  (say it plainly and keep going with the rest)
+                say(f"    Problem: {e}")
+        for key, label, check, fix in plan:
+            if key not in need:
+                continue
+            if callable(fix):
+                say(f"  {label}...")
+                try:
+                    fix()
+                except Exception as e:  # noqa: BLE001
+                    say(f"    Problem: {e}")
+            ok, note = check()
+            results[key].update(ok=ok, note=note)
+            say(f"{'✓' if ok else '✗'} {label}: {note}")
+
+    TOOLS.mkdir(exist_ok=True)
+    STATUS.write_text(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M"), "items": results}, indent=2) + "\n")
+    say()
+    left = [v for v in results.values() if not v["ok"]]
+    if not left:
+        say(f"ALL SET ({int(time.time() - start)} s). Open the Director Mode app, or go to http://localhost:4849")
+    else:
+        for v in left:
+            say(f"NEEDS ATTENTION: {v['label']}: {v['note']}")
+        if not fixing and a.what == "check":
+            say("Run  python3 setup.py  to set up what's missing.")
+    sys.exit(0 if not left else 1)
+
+
+if __name__ == "__main__":
+    main()

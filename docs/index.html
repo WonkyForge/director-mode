@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Director Mode: You direct. AI edits.</title>
+<meta name="description" content="Make beautiful videos together. A free video editor for Mac that you run by talking. Bring your photos and clips, say what you want, and Claude makes the edit.">
+<meta property="og:title" content="Director Mode: You direct. AI edits.">
+<meta property="og:description" content="Make beautiful videos together. A free video editor for Mac that you run by talking. Bring your photos and clips, say what you want, and Claude makes the edit.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;800&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#FBF7EF; --card:#FFFFFF; --line:#E7E0D0; --ink:#14213D; --soft:#5B6478;
+  --gold:#FFD23F; --gold-deep:#B98800; --gold-pale:#FFF4CC; --blue:#1D4ED8; --blue-pale:#EEF3FF;
+  --hand:'Caveat',cursive;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:'Outfit',system-ui,sans-serif;font-size:18px;line-height:1.6}
+a{color:inherit}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+h1,h2,h3{line-height:1.05;margin:0;font-weight:800;letter-spacing:-.5px}
+h2{font-size:clamp(32px,4.5vw,46px)}
+h3{font-size:22px;font-weight:600;letter-spacing:0}
+p{margin:0}
+.soft{color:var(--soft)}
+.hand{font-family:var(--hand);font-weight:600;color:var(--blue);font-size:28px;line-height:1.1}
+.hl{background:linear-gradient(transparent 58%,var(--gold) 58%,var(--gold) 92%,transparent 92%);padding:0 4px}
+.btn{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600;font-size:17px;padding:13px 22px;border-radius:999px;border:2px solid var(--ink);transition:transform .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn.dark{background:var(--ink);color:#fff}
+.tag{display:inline-block;font-size:14px;font-weight:600;background:var(--gold-pale);color:var(--gold-deep);padding:4px 12px;border-radius:999px}
+
+/* top bar */
+nav{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;text-decoration:none}
+.logo img{width:34px;height:34px}
+nav .links{display:flex;gap:26px;align-items:center;font-size:16px}
+nav .links a{text-decoration:none;color:var(--soft)}
+nav .links a:hover{color:var(--ink)}
+nav .links .btn{color:#fff;padding:9px 18px;font-size:15px}
+
+/* hero */
+.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:56px;align-items:center;padding:40px 0 90px}
+.hero h1{font-size:clamp(52px,7.5vw,88px);line-height:.98;letter-spacing:-2px}
+.hero .lead{font-size:21px;color:var(--soft);margin-top:22px;max-width:30ch}
+.hero .ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}
+.hero .note{margin-top:18px;font-size:15px;color:var(--soft)}
+.studio{position:relative}
+.studio .hand.top{position:absolute;top:-34px;left:8px;transform:rotate(-3deg)}
+.app{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 30px 60px -30px rgba(20,33,61,.35)}
+.app .bar{display:flex;gap:6px;margin-bottom:14px}
+.app .bar span{width:11px;height:11px;border-radius:50%;background:var(--line)}
+.screen{aspect-ratio:16/9;border-radius:10px;background:var(--ink);color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;position:relative;overflow:hidden}
+.screen small{font-size:12px;letter-spacing:3px;opacity:.7}
+.screen b{font-size:clamp(24px,3vw,34px);font-weight:800;letter-spacing:1px}
+.screen .sun{position:absolute;width:140%;height:60%;bottom:-30%;background:radial-gradient(ellipse at center,#F2A93B 0%,rgba(242,169,59,.0) 65%)}
+.chat{display:flex;flex-direction:column;gap:9px;margin-top:14px}
+.say{font-size:15px;padding:10px 14px;border-radius:16px;max-width:82%;line-height:1.35}
+.say.you{background:var(--blue-pale);color:var(--blue);border-bottom-left-radius:4px}
+.say.ai{background:var(--gold-pale);color:var(--ink);border-bottom-right-radius:4px;align-self:flex-end}
+.timeline{margin-top:14px;position:relative}
+.track{display:flex;gap:4px}
+.track div{height:30px;border-radius:5px}
+.music{height:10px;background:#BFE3C4;border-radius:4px;margin-top:5px}
+.playhead{position:absolute;top:-6px;bottom:-4px;width:2px;background:#E5484D;left:58%}
+.playhead:before{content:"";position:absolute;top:-4px;left:-4px;width:10px;height:10px;border-radius:50%;background:#E5484D}
+.studio .hand.bottom{position:absolute;right:-6px;bottom:-44px;transform:rotate(2deg)}
+
+/* sections */
+section{padding:90px 0}
+.center{text-align:center}
+.center .lead{max-width:40ch;margin:16px auto 0;font-size:20px;color:var(--soft)}
+.band{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:50px}
+.step{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:28px}
+.step .num{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;margin-bottom:18px}
+.step p{margin-top:10px;color:var(--soft);font-size:17px}
+.step .hand{font-size:24px;margin-top:14px}
+
+.ratio{max-width:760px;margin:44px auto 0;text-align:left}
+.ratio .bar{display:flex;height:58px;border-radius:14px;overflow:hidden;gap:4px}
+.ratio .bar div{display:flex;align-items:center;font-weight:800;font-size:20px;padding:0 18px}
+.ratio .ai{flex:95;background:var(--gold);color:var(--ink)}
+.ratio .you{flex:5;min-width:58px;background:var(--blue);color:#fff;justify-content:center;padding:0!important;font-size:16px!important}
+.ratio .keys{display:flex;justify-content:space-between;gap:16px;margin-top:10px;font-size:16px;color:var(--soft)}
+.ratio .keys b{color:var(--ink);font-weight:600}
+.ratio .keys span:last-child{text-align:right}
+.side .pct{display:inline-block;font-size:14px;font-weight:600;padding:3px 11px;border-radius:999px;margin-top:10px}
+.side.you .pct{background:#fff;color:var(--blue)}
+.side.ai .pct{background:#fff;color:var(--gold-deep)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:50px}
+.side{border-radius:22px;padding:36px}
+.side.you{background:var(--blue-pale)}
+.side.ai{background:var(--gold-pale)}
+.side h3{font-size:34px;font-weight:800}
+.side ul{list-style:none;padding:0;margin:20px 0 0;display:flex;flex-direction:column;gap:12px}
+.side li{display:flex;gap:12px;font-size:18px}
+.side li:before{content:"";flex:none;width:9px;height:9px;border-radius:50%;margin-top:10px}
+.side.you li:before{background:var(--blue)}
+.side.ai li:before{background:var(--gold-deep)}
+.side .quote{font-family:var(--hand);font-size:26px;margin-top:22px;line-height:1.15}
+.side.you .quote{color:var(--blue)}
+.side.ai .quote{color:var(--gold-deep)}
+
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:50px}
+.feat{background:#fff;border:1px solid var(--line);border-radius:18px;padding:26px}
+.feat .ic{width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+.feat .ic svg{width:24px;height:24px}
+.feat p{margin-top:8px;color:var(--soft);font-size:16px}
+
+.get{display:grid;grid-template-columns:1fr 1.1fr;gap:48px;align-items:start;margin-top:10px}
+.need{list-style:none;padding:0;margin:22px 0 0;display:flex;flex-direction:column;gap:14px}
+.need li{display:flex;gap:12px}
+.need li svg{flex:none;width:24px;height:24px;margin-top:3px}
+.prompt{background:var(--ink);color:#fff;border-radius:18px;padding:28px}
+.prompt ol{margin:14px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:8px;color:#D5DBE8}
+.prompt .box{overflow-wrap:anywhere;margin-top:18px;background:#22305A;border-radius:12px;padding:18px;font-size:17px;line-height:1.5}
+.prompt button{margin-top:14px;background:var(--gold);color:var(--ink);font:inherit;font-weight:600;font-size:16px;border:0;border-radius:999px;padding:10px 20px;cursor:pointer}
+.prompt .hand{color:var(--gold);font-size:24px;margin-top:16px}
+
+.together{background:var(--ink);color:#fff;text-align:center;padding:110px 0}
+.together h2{font-size:clamp(40px,6vw,68px);letter-spacing:-1.5px}
+.together .lead{max-width:44ch;margin:20px auto 0;font-size:20px;color:#C9D1E3}
+.together .pair{display:flex;justify-content:center;align-items:center;gap:18px;margin-top:40px;flex-wrap:wrap}
+.together .who{border:1px solid #33416A;border-radius:16px;padding:16px 22px;text-align:left;min-width:220px}
+.together .who small{display:block;font-size:14px;color:#9AA6C2}
+.together .who b{font-size:18px;font-weight:600}
+.together .plus{font-family:var(--hand);font-size:44px;color:var(--gold);line-height:1}
+.together .hand{color:var(--gold);margin-top:30px;font-size:30px}
+footer{padding:50px 0 60px;border-top:1px solid var(--line);font-size:15px;color:var(--soft)}
+footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+
+@media (max-width:900px){
+  .hero,.get{grid-template-columns:minmax(0,1fr);gap:70px}
+  .steps,.grid{grid-template-columns:1fr 1fr}
+  .split{grid-template-columns:1fr}
+  nav .links a:not(.btn){display:none}
+}
+@media (max-width:600px){
+  body{font-size:17px}
+  .wrap{padding:0 20px}
+  .hero{padding-top:20px}
+  .steps,.grid{grid-template-columns:1fr}
+  section{padding:64px 0}
+  .side{padding:26px}
+  .studio .hand.bottom{right:4px}
+  .together .pair{flex-direction:column;gap:10px}
+  .together .who{width:100%;text-align:center}
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <nav>
+    <a class="logo" href="#"><img src="favicon.svg" alt="">Director Mode</a>
+    <div class="links">
+      <a href="#how">How it works</a>
+      <a href="#features">What it does</a>
+      <a class="btn dark" href="#get">Get it free</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div>
+      <span class="tag">Beautiful videos, made together</span>
+      <h1 style="margin-top:18px">You direct.<br><span class="hl">AI edits.</span></h1>
+      <p class="lead">Claude does 95% of the editing. You add the finishing touches, and every call stays yours.</p>
+      <div class="ctas">
+        <a class="btn dark" href="#get">Get it free</a>
+        <a class="btn" href="#how">See how it works</a>
+      </div>
+      <p class="note">Runs on your Mac with Claude. Your photos never leave it.</p>
+    </div>
+
+    <div class="studio" aria-hidden="true">
+      <div class="hand top">you say it...</div>
+      <div class="app">
+        <div class="bar"><span></span><span></span><span></span></div>
+        <div class="screen"><div class="sun"></div><small>SUMMER 2026</small><b>LAKE WEEK</b></div>
+        <div class="chat">
+          <div class="say you">Start with the sunset, slow down the ending, and add a calm song.</div>
+          <div class="say ai">Done. Sunset is first, the last 3 clips are slower, and "Sincere Love" is playing.</div>
+        </div>
+        <div class="timeline">
+          <div class="track">
+            <div style="flex:2.2;background:#F2A93B"></div>
+            <div style="flex:1;background:#9DB4E8"></div>
+            <div style="flex:1.6;background:#C9B48A"></div>
+            <div style="flex:2.6;background:var(--gold)"></div>
+            <div style="flex:1.3;background:#9DB4E8"></div>
+          </div>
+          <div class="music"></div>
+          <div class="playhead"></div>
+        </div>
+      </div>
+      <div class="hand bottom">...and it's edited.</div>
+    </div>
+  </header>
+</div>
+
+<section class="band" id="how">
+  <div class="wrap center">
+    <h2>Three steps. Mostly talking.</h2>
+    <p class="lead">No timeline skills needed. You know what you want to see. Director Mode does the cutting.</p>
+    <div class="steps" style="text-align:left">
+      <div class="step">
+        <div class="num" style="background:var(--blue-pale);color:var(--blue)">1</div>
+        <h3>Drop in a folder</h3>
+        <p>Put the photos and videos for one video in a folder. Your folder is copied, never changed.</p>
+        <div class="hand">"It's all in Lake Trip"</div>
+      </div>
+      <div class="step">
+        <div class="num" style="background:var(--gold-pale);color:var(--gold-deep)">2</div>
+        <h3>Tell it the story</h3>
+        <p>Claude asks a few easy questions: who it's for, how long, the feel you want. Then it makes a first cut.</p>
+        <div class="hand">"Fun, about 3 minutes"</div>
+      </div>
+      <div class="step">
+        <div class="num" style="background:#E6F4EA;color:#1B7A43">3</div>
+        <h3>Add your finishing touches</h3>
+        <p>Coach Claude, or fine-tune it yourself: trim, swap a song, nudge a title. Then make the video.</p>
+        <div class="hand">"Cut this clip here"</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap center">
+    <h2>Claude does 95%.<br>You finish the last 5%.</h2>
+    <p class="lead">Claude does the heavy lifting. You keep control: trim a clip, swap a song, move a title, or just say what to change.</p>
+    <div class="ratio" aria-label="Claude does 95 percent of the work, you do the last 5 percent">
+      <div class="bar"><div class="ai">95% Claude</div><div class="you">5%</div></div>
+      <div class="keys"><span><b>Claude:</b> the first cut, timing, titles and music</span><span><b>You:</b> the finishing touches</span></div>
+    </div>
+    <div class="split" style="text-align:left">
+      <div class="side you">
+        <h3>You direct.</h3>
+        <span class="pct">The last 5%, and every decision</span>
+        <ul>
+          <li>Tell Claude exactly what you want, in your own words</li>
+          <li>Trim any clip right down to the moment</li>
+          <li>Pick the music you want, or bring your own</li>
+          <li>Drag, reorder or delete by hand any time</li>
+        </ul>
+        <p class="quote">"Make the title bigger and put the funny part earlier."</p>
+      </div>
+      <div class="side ai">
+        <h3>AI edits.</h3>
+        <span class="pct">The other 95%</span>
+        <ul>
+          <li>Watches every clip and reads what's said</li>
+          <li>Builds the first draft from your story</li>
+          <li>Makes your changes while you watch</li>
+          <li>Adds music, titles and smooth photo moves</li>
+        </ul>
+        <p class="quote">"Done. Title is bigger, funny part moved to 0:24."</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="features">
+  <div class="wrap center">
+    <h2>Everything a family video needs</h2>
+    <p class="lead">Trips, birthdays, recaps, thank-you videos. Made on your Mac, the way you like them.</p>
+    <div class="grid" style="text-align:left">
+      <div class="feat">
+        <div class="ic" style="background:var(--gold-pale)"><svg viewBox="0 0 24 24" fill="none" stroke="#B98800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+        <h3>Free music included</h3>
+        <p>12 starter songs (upbeat, calm and heartfelt), free to use with no credit needed. Add your own any time.</p>
+      </div>
+      <div class="feat">
+        <div class="ic" style="background:var(--blue-pale)"><svg viewBox="0 0 24 24" fill="none" stroke="#1D4ED8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 9h10M7 13h6"/></svg></div>
+        <h3>Words on screen</h3>
+        <p>Titles, captions and "up next" cards, in a clean style that looks good on any video.</p>
+      </div>
+      <div class="feat">
+        <div class="ic" style="background:#E6F4EA"><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="12" height="12" rx="2"/><rect x="16" y="4" width="6" height="16" rx="1.5"/></svg></div>
+        <h3>Wide, tall or square</h3>
+        <p>One click makes a phone-sized copy, and Claude keeps faces in the frame.</p>
+      </div>
+      <div class="feat">
+        <div class="ic" style="background:var(--gold-pale)"><svg viewBox="0 0 24 24" fill="none" stroke="#B98800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></div>
+        <h3>Pick your size</h3>
+        <p>Full quality for the big screen, or a smaller copy that fits in an email or a text.</p>
+      </div>
+      <div class="feat">
+        <div class="ic" style="background:var(--blue-pale)"><svg viewBox="0 0 24 24" fill="none" stroke="#1D4ED8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+        <h3>Your photos stay yours</h3>
+        <p>Everything lives on your Mac. Your originals are never changed, and nothing is uploaded to edit them.</p>
+      </div>
+      <div class="feat">
+        <div class="ic" style="background:#E6F4EA"><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div>
+        <h3>Make it your own</h3>
+        <p>Free and open. Want a new button or a different look? Ask your Claude to add it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="together">
+  <div class="wrap">
+    <h2>Beautiful videos,<br><span style="color:var(--gold)">made together.</span></h2>
+    <p class="lead">You bring the story and the eye for what matters. Claude brings the speed and the patience. Together you get the video you pictured.</p>
+    <div class="pair">
+      <div class="who"><small>You bring</small><b>The moments and the feel</b></div>
+      <div class="plus">+</div>
+      <div class="who"><small>Claude brings</small><b>The cutting and the polish</b></div>
+    </div>
+    <p class="hand">a video you'll want to share.</p>
+  </div>
+</section>
+
+<section id="get">
+  <div class="wrap">
+    <div class="get">
+      <div>
+        <h2>Get it free</h2>
+        <p class="soft" style="margin-top:16px;font-size:20px">Your Claude sets it up for you. No coding, about 15 to 30 minutes, mostly waiting on downloads.</p>
+        <ul class="need">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>A Mac with macOS 13 (Ventura) or newer, and about 3 GB free</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>A paid Claude account (Pro or higher)</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>The <a href="https://claude.ai/download">Claude desktop app</a></span></li>
+        </ul>
+      </div>
+      <div class="prompt">
+        <h3 style="font-size:24px">Set it up in one message</h3>
+        <ol>
+          <li>Open the Claude desktop app and click the <b style="color:#fff">Code</b> tab.</li>
+          <li>Start a new session in your home folder.</li>
+          <li>Paste this and send it:</li>
+        </ol>
+        <div class="box" id="setup-text">Set up Director Mode from https://github.com/markmichal/director-mode. Put it in a folder called "Director Mode" in my home folder, then follow its SETUP.md.</div>
+        <button id="copy">Copy this message</button>
+        <p class="hand">Claude takes it from there.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Director Mode is free and open source (<a href="https://github.com/markmichal/director-mode/blob/main/LICENSE">MIT License</a>). Powered by Claude.</span>
+    <span><a href="https://github.com/markmichal/director-mode">See it on GitHub</a></span>
+  </div>
+</footer>
+
+<script>
+document.getElementById('copy').addEventListener('click', function () {
+  var b = this;
+  navigator.clipboard.writeText(document.getElementById('setup-text').textContent).then(function () {
+    b.textContent = 'Copied';
+    setTimeout(function () { b.textContent = 'Copy this message'; }, 1800);
+  });
+});
+</script>
+</body>
+</html>
