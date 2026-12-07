@@ -22,13 +22,14 @@
     <a class="logo" href="#"><img src="favicon.svg" alt="">Director Mode</a>
     <div class="links">
       <a href="#how">How it works</a>
+      <a href="#see">See it</a>
       <a href="#features">What it does</a>
       <a class="btn dark" href="get/">Get it free</a>
     </div>
   </nav>
 
   <header class="hero">
-    <div>
+    <div class="intro">
       <span class="tag">Beautiful videos, made together</span>
       <h1 style="margin-top:18px">You direct.<br><span class="hl">AI edits.</span></h1>
       <p class="lead">Claude does 95% of the editing. You add the finishing touches, and every call stays yours.</p>
@@ -38,29 +39,13 @@
       </div>
     </div>
 
-    <div class="studio" aria-hidden="true">
+    <figure class="heroshot">
       <div class="hand top">you say it...</div>
-      <div class="app">
-        <div class="bar"><span></span><span></span><span></span></div>
-        <div class="screen"><div class="sun"></div><small>SUMMER 2026</small><b>LAKE WEEK</b></div>
-        <div class="chat">
-          <div class="say you">Start with the sunset, slow down the ending, and add a calm song.</div>
-          <div class="say ai">Done. Sunset is first, the last 3 clips are slower, and "Sincere Love" is playing.</div>
-        </div>
-        <div class="timeline">
-          <div class="track">
-            <div style="flex:2.2;background:#F2A93B"></div>
-            <div style="flex:1;background:#9DB4E8"></div>
-            <div style="flex:1.6;background:#C9B48A"></div>
-            <div style="flex:2.6;background:var(--gold)"></div>
-            <div style="flex:1.3;background:#9DB4E8"></div>
-          </div>
-          <div class="music"></div>
-          <div class="playhead"></div>
-        </div>
+      <div class="win"><div class="bar"><span></span><span></span><span></span></div>
+        <img src="img/editor.jpg" width="2200" height="1238" alt="The Director Mode editor. In the chat on the right, someone asked Claude to start with the sunset and add a title. Claude did it: the video now opens on a sunset with the title Lake Week, and the changed pieces glow on the timeline below.">
       </div>
       <div class="hand bottom">...and it's edited.</div>
-    </div>
+    </figure>
   </header>
 </div>
 
@@ -91,7 +76,61 @@
   </div>
 </section>
 
-<section>
+<section id="see">
+  <div class="wrap">
+    <div class="center">
+      <h2>See it in action</h2>
+      <p class="lead">Real screens from a real project. This is what making a video with Claude looks like.</p>
+    </div>
+    <div class="rows">
+      <div class="row">
+        <div class="pic"><div class="win"><div class="bar"><span></span><span></span><span></span></div>
+          <img src="img/talk.jpg" width="1400" height="668" loading="lazy" alt="The chat with Claude beside the video. You asked for the sunset first with a title on it; Claude says it's done and lists what changed."></div></div>
+        <div class="txt">
+          <span class="kicker you">Talk</span>
+          <h3>Say what you want. Claude edits while you watch.</h3>
+          <p>Type it or just say it out loud. Claude makes the change in seconds, and the pieces it changed glow on the timeline so you can see exactly what's different.</p>
+          <div class="hand">"Start with the sunset and put the title on it."</div>
+        </div>
+      </div>
+      <div class="row flip">
+        <div class="pic"><div class="win"><div class="bar"><span></span><span></span><span></span></div>
+          <img src="img/point.jpg" width="1400" height="746" loading="lazy" alt="A pin on the timeline and the same pin inside the message to Claude, marking the photo you clicked."></div></div>
+        <div class="txt">
+          <span class="kicker you">Point</span>
+          <h3>Click the timeline to show Claude where.</h3>
+          <p>While you talk, click a spot on the timeline. A pin drops into your words, so "this one" and "right here" mean exactly what you're pointing at.</p>
+          <div class="hand">"this one" means this one</div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="pic"><div class="win"><div class="bar"><span></span><span></span><span></span></div>
+          <img src="img/hand.jpg" width="1400" height="824" loading="lazy" alt="A clip selected in the editor, with controls for its sound, the music under it, fades, color and words on screen."></div></div>
+        <div class="txt">
+          <span class="kicker you">Fine-tune</span>
+          <h3>Make the last touches by hand.</h3>
+          <p>It's a real timeline. Trim a clip, drag it somewhere else, or change its sound, fades, color and words. One Undo takes back your changes and Claude's.</p>
+          <div class="hand">one Undo for you and Claude</div>
+        </div>
+      </div>
+      <div class="row flip">
+        <div class="pic">
+          <div class="win"><div class="bar"><span></span><span></span><span></span></div>
+            <img src="img/finished.jpg" width="1400" height="788" loading="lazy" alt="The finished video: a sunset with the title Lake Week, Summer 2026."></div>
+          <img class="inset" src="img/make.jpg" width="1000" height="710" loading="lazy" alt="The Make the video window: Full size, Smaller, or Tiny for texting.">
+        </div>
+        <div class="txt">
+          <span class="kicker ai">Share</span>
+          <h3>Make the video. Share it.</h3>
+          <p>Pick a size: full quality for the big screen, or small enough for an email or a text. Titles, music and smooth photo moves come built in.</p>
+          <div class="hand">full size, smaller, or tiny for texting</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
   <div class="wrap center">
     <h2>Claude does 95%.<br>You finish the last 5%.</h2>
     <p class="lead">Claude does the heavy lifting. You keep control: trim a clip, swap a song, move a title, or just say what to change.</p>
