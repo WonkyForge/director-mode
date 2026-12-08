@@ -559,14 +559,24 @@ function usedSongs() { return new Set(MC() ? MC().map(c => c.song) : songSpans()
 function renderMusicLib(q) {
   const used = usedSongs(), grid = $('#libGrid');
   const list = SONGS.library.filter(n => !q || n.toLowerCase().includes(q));
-  grid.innerHTML = list.map(n => {
+  grid.innerHTML = moreMusic() + (list.map(n => {
     const folder = n.includes('/') ? n.split('/').slice(0, -1).join(' / ') : 'Music for Videos';
     return `<div class="song${libPlaying === n ? ' playing' : ''}${used.has(n) ? ' inuse' : ''}" draggable="true" data-songname="${esc(n)}" title="${esc(n)}">
       <button class="mini" data-listen>${libPlaying === n ? '❚❚' : '▶'}</button>
       <div class="nm"><b>${esc(songShort(n))}</b><small>${esc(folder)}</small></div>
       <button class="mini" data-usesong>Use</button></div>`;
-  }).join('') || '<div class="note">No songs match.</div>';
+  }).join('') || '<div class="note">No songs match.</div>');
 }
+let moreOpen = false;
+// Where to get more free songs. Each site's own rules apply; the notes say what to watch for.
+const moreMusic = () => `<details class="moremusic"${moreOpen ? ' open' : ''} ontoggle="moreOpen=this.open"><summary>🎵 Find more free music</summary>
+  <small>Download a song you like, then drag it into this list.</small>
+  ${[['Pixabay Music', 'https://pixabay.com/music/', 'Free, no credit needed. Try Acoustic, Folk and Cinematic.'],
+     ['YouTube Audio Library', 'https://studio.youtube.com/channel/UC/music', 'Free with a YouTube sign-in. Some songs ask for credit.'],
+     ['Uppbeat', 'https://uppbeat.io/', 'Polished songs. Free account, a few downloads a month.'],
+     ['Free Music Archive', 'https://freemusicarchive.org/genre/Instrumental/', 'Real bands and players. Check each song\'s license.'],
+     ['Musopen', 'https://musopen.org/music/', 'Real orchestras and pianists playing classical music.']]
+    .map(([n, u, t]) => `<a href="${u}" target="_blank" rel="noopener"><span>${n} ↗</span><small>${t}</small></a>`).join('')}</details>`;
 // put a song in: where the music row was clicked, at the selected clip, or as the opening song
 function useSong(name) {
   if (MC()) {

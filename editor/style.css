@@ -172,6 +172,12 @@ textarea{width:100%;min-height:110px;resize:vertical}
 .song .nm b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song .nm small{color:var(--muted);font-size:10px}
 .song.inuse .nm b::after{content:" · in video";color:var(--accent);font-weight:600}
+.moremusic{margin:0 0 6px;padding:10px;border-radius:8px;background:#181818;border:1px solid #2a2a2a;display:flex;flex-direction:column;gap:6px}
+.moremusic summary{font-size:12px;font-weight:700;cursor:pointer;color:var(--accent)}.moremusic>small{color:var(--muted);font-size:10px;margin-top:-4px}
+.moremusic a{display:block;text-decoration:none;color:inherit;padding:6px 8px;border-radius:6px;background:#222}
+.moremusic a:hover{background:#2c2c2c;outline:1px solid var(--accent)}
+.moremusic a span{display:block;font-size:12px;font-weight:600;color:var(--accent)}
+.moremusic a small{color:var(--muted);font-size:10px}
 #library.dropfiles{outline:2px dashed var(--accent);outline-offset:-4px}
 .addown{margin:0 8px 6px;width:calc(100% - 16px)}
 #rowMusic.dropok{background:rgba(58,127,134,.25)}
