@@ -50,6 +50,9 @@ nav .links .btn{color:#fff;padding:9px 18px;font-size:15px}
 .win img{display:block;width:100%;height:auto}
 
 /* See it in action: real screens, one point each */
+.promo{margin:48px auto 0;max-width:1040px;text-align:center}
+.promo video{display:block;width:100%;height:auto;border-radius:16px;background:#14213D;box-shadow:0 40px 80px -36px rgba(20,33,61,.55),0 0 0 1px rgba(20,33,61,.08)}
+.promo figcaption{margin-top:14px;font-size:15px;opacity:.7}
 .rows{display:flex;flex-direction:column;gap:96px;margin-top:64px}
 .row{display:grid;grid-template-columns:1.3fr 1fr;gap:56px;align-items:center}
 .row.flip .pic{order:2}
