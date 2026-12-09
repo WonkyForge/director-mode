@@ -1257,8 +1257,7 @@ function tick(now) {
 // Playback recorder: while a video plays, note what each player is doing, so hitches in the Mac app can be found
 // (it uses Safari's engine, which acts differently from Chrome). Sent to the editor's log when playback stops.
 // Off unless turned on for testing: localStorage.playlog = '1' in the editor's page, or Ctrl+Shift+L (switches it on or off).
-// TEMPORARY (2026-12-08): on for everyone while the music dip is tracked down. Put back to `false` after.
-let PLAYLOG_ON = true || (() => { try { return localStorage.getItem('playlog') === '1'; } catch (e) { return false; } })();
+let PLAYLOG_ON = (() => { try { return localStorage.getItem('playlog') === '1'; } catch (e) { return false; } })();
 addEventListener('keydown', e => {
   if (!(e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l')) return;
   e.preventDefault(); PLAYLOG_ON = !PLAYLOG_ON;
