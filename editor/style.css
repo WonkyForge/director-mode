@@ -171,6 +171,8 @@ textarea{width:100%;min-height:110px;resize:vertical}
 .song .nm{flex:1;min-width:0}
 .song .nm b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song .nm small{color:var(--muted);font-size:10px}
+.song .nm small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song .nm small.feel{color:var(--accent);opacity:.8}
 .song.inuse .nm b::after{content:" · in video";color:var(--accent);font-weight:600}
 .moremusic{margin:0 0 6px;padding:10px;border-radius:8px;background:#181818;border:1px solid #2a2a2a;display:flex;flex-direction:column;gap:6px}
 .moremusic summary{font-size:12px;font-weight:700;cursor:pointer;color:var(--accent)}.moremusic>small{color:var(--muted);font-size:10px;margin-top:-4px}

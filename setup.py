@@ -196,6 +196,48 @@ def check_music():
     return False, "missing" if not have else f"{have} of {len(STARTER)} songs"
 
 
+LISTEN = TOOLS / "listen"  # the song listener's own small Python (edits/listen.py)
+LISTEN_PARTS = ["numpy", "librosa", "soundfile", "torch", "transformers"]
+CLAP_DIR = TOOLS / "hf" / "hub" / "models--laion--clap-htsat-unfused"
+
+
+def check_listen():
+    py = tools.listen_python()
+    if not py:
+        return False, "missing"
+    c, out = run([py, "-c", "import librosa, torch, transformers; print('OK')"], timeout=120)
+    if c or "OK" not in out:
+        return False, "not working yet"
+    if not any(CLAP_DIR.glob("snapshots/*/config.json")):
+        return False, "the listening model is missing"
+    return True, f"ready ({where(LISTEN)})"
+
+
+def fix_listen():
+    """A small Python just for listening: a sound library (librosa) and a free AI model (CLAP) that matches
+    sounds to words like "calm" or "acoustic guitar". About 1.3 GB plus a 600 MB model, all inside .tools."""
+    base = tools.render_python()
+    c, ver = run([base, "-c", "import sys; print(sys.version_info >= (3, 10))"])
+    if c or "True" not in ver:
+        base = shutil.which("python3.12") or shutil.which("python3.11") or shutil.which("python3.10") or base
+    if not (LISTEN / "bin" / "python").exists():
+        c, out = run([base, "-m", "venv", str(LISTEN)], timeout=300)
+        if c:
+            raise RuntimeError("Couldn't make a place for the song listener:\n" + out[-600:])
+    py = str(LISTEN / "bin" / "python")
+    say("    Getting the song listener's parts (about 1.3 GB)...")
+    run([py, "-m", "pip", "install", "-q", "--upgrade", "pip"], timeout=600)
+    c, out = run([py, "-m", "pip", "install", "-q", *LISTEN_PARTS], timeout=3600)
+    if c:
+        raise RuntimeError("The song listener's parts didn't install (an older Mac may not support them):\n" + out[-600:])
+    say("    Getting the listening model (about 600 MB)...")
+    c, out = run([py, str(ROOT / "edits" / "listen.py"), "prepare"], timeout=3600)
+    if c:
+        raise RuntimeError("The listening model didn't download:\n" + out[-600:])
+    say("    Listening to the songs in your music folder (a few seconds each)...")
+    run([py, str(ROOT / "edits" / "listen.py"), "all"], timeout=7200)
+
+
 def check_skill():
     f = SKILL_DIR / "SKILL.md"
     if f.exists() and str(ROOT) in f.read_text():
@@ -513,6 +555,8 @@ def steps(a):
     ]
     if not a.skip_music:
         s.append(("music", "Free starter songs", check_music, fix_music))
+    if not a.skip_listen:
+        s.append(("listen", "Song listener (lets Claude hear each song's feel)", check_listen, fix_listen))
     if not a.skip_claude:
         s.append(("claude", "Claude Code (for the Ask Claude button)", check_claude, fix_claude))
     if not a.skip_skill:
@@ -528,6 +572,7 @@ def main():
     p.add_argument("--apps-folder", help="where the Mac app goes (normally Applications)")
     p.add_argument("--skip-music", action="store_true", help="don't download the free starter songs")
     p.add_argument("--skip-claude", action="store_true")
+    p.add_argument("--skip-listen", action="store_true", help="don't add the song listener (about 2 GB)")
     p.add_argument("--skip-skill", action="store_true")
     p.add_argument("--skip-app", action="store_true")
     a = p.parse_args()
@@ -575,7 +620,11 @@ def main():
     TOOLS.mkdir(exist_ok=True)
     STATUS.write_text(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M"), "items": results}, indent=2) + "\n")
     say()
-    left = [v for v in results.values() if not v["ok"]]
+    OPTIONAL = {"listen"}  # nice to have: the editor works without it (Claude picks songs by name and folder)
+    for k in OPTIONAL:
+        if k in results and not results[k]["ok"]:
+            say(f"NOTE: {results[k]['label']}: {results[k]['note']}. Everything else works without it.")
+    left = [v for k, v in results.items() if not v["ok"] and k not in OPTIONAL]
     if not left:
         say(f"ALL SET ({int(time.time() - start)} s). Open the Director Mode app, or go to http://localhost:4849")
     else:

@@ -244,7 +244,7 @@ class H(BaseHTTPRequestHandler):
                             if pathlib.Path(n).suffix.lower() in (".mp3", ".m4a", ".wav", ".aif", ".aiff") and "preview" not in n.lower():
                                 files.append(str((pathlib.Path(d) / n).relative_to(lib)))
                 files = sorted(set(files))
-                return self.send_json({"library": files, "loops": list(B.SONGS)})
+                return self.send_json({"library": files, "loops": list(B.SONGS), "feel": song_feel()})
         except (ValueError, SystemExit) as e:
             return self.send_error(400, str(e))
         self.send_error(404)
@@ -605,11 +605,24 @@ nothing before or after it, or the Mac blocks it): python3 "{app}/edits/look.py"
 for the next ones, --count 60 for fewer). It makes numbered picture sheets in date order, 30 per sheet, and lists which file
 is which. Read the sheets. Don't write your own scripts for this: they get blocked. Other commands, pipes and scripts you
 write are blocked too, so stick to Read, Glob, Grep, ffmpeg, ffprobe, and the editor's own commands.
+To hear songs (you can't hear audio yourself), run exactly this, on its own: python3 "{app}/edits/listen.py" list
+(one line per song: feel, instruments, speed, big moment, ending), or python3 "{app}/edits/listen.py" "<song>" for full notes
+on one song (its flow over time, big moment and ending). Pick and place music from these notes, not from file names.
 Never change or delete files in Originals/. Don't make the finished video (they have a Make the video button).
 Read the video's "brief" in its file before every change; add lasting requests to it.
 How to start a new video (interview, bring in a folder of photos and videos with edits/start.py, build the first draft) and the full
 file format are in {app}/GUIDE.md: read it when starting a video or when unsure.
 End by saying what you changed, or that you changed nothing."""
+
+
+def song_feel():
+    """A few words per song from the song listener (edits/listen.py), for the Music tab: "calm, dreamy · piano"."""
+    try:
+        import listen
+        notes, base = listen.load_notes(), listen.baseline()
+        return {name: listen.short(n, base) for name, n in notes.items() if "feel" in n}
+    except Exception:  # noqa: BLE001  (no notes yet, or a half-written file: just show no descriptions)
+        return {}
 
 
 def link_info(url):
@@ -745,7 +758,8 @@ def chat_with_claude(name, message, context, warm_only=False):
             .replace("{proj}", str(PROJ.root)).replace("{projfolder}", PROJ.root.name).replace("{app}", str(ROOT)), "--add-dir", str(ROOT),
             "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "Bash(ffmpeg:*)", "Bash(ffprobe:*)",
             f"Bash(python3 {ROOT / 'edits' / 'start.py'}:*)", f"Bash(python3 \"{ROOT / 'edits' / 'start.py'}\":*)",
-            f"Bash(python3 \"{ROOT / 'edits' / 'look.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'look.py'}:*)"]
+            f"Bash(python3 \"{ROOT / 'edits' / 'look.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'look.py'}:*)",
+            f"Bash(python3 \"{ROOT / 'edits' / 'listen.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'listen.py'}:*)"]
 
     # Speed (2026-12-02): skip add-ons and connectors for these runs. With them a
     # one-word answer took about 36 s (session-dots reads 11,000+ status files at every step); without, about 3 s.

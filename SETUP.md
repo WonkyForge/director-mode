@@ -5,6 +5,7 @@ Someone asked you to set up Director Mode on their Mac. Most people doing this a
 ## What it needs
 A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
 - **ffmpeg** (cuts and joins video), **whisper** plus its speech model (turns talking into words), and **Playwright** (draws the words on screen). If the Mac already has them, it uses those. If not, it downloads them from conda-forge (a big free library of open-source programs) into the editor's own `.tools` folder. No password needed, and nothing spread around the Mac.
+- **The song listener** (lets Claude "hear" each song: its feel, instruments, speed, and where it builds and ends), from free open-source parts plus a free AI model, about 2 GB inside `.tools`. It's optional: if it won't install (very old Macs), setup still finishes and says so, and Claude picks songs by name instead. `--skip-listen` leaves it out.
 - **Claude Code** (powers the Ask Claude button inside the editor), from Anthropic's official installer.
 - **12 free starter songs** (Upbeat, Calm, Heartfelt), public domain from the Internet Archive, so a first video has music. They go in the music folder under Free Starter Songs (about 45 MB). `--skip-music` leaves them out.
 - **settings.json** and the **My Video Projects** folder (in Movies), where their projects will live.

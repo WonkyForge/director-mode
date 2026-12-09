@@ -558,12 +558,13 @@ libAudio.onended = () => { libPlaying = null; renderLibrary(); };
 function usedSongs() { return new Set(MC() ? MC().map(c => c.song) : songSpans().map(s => s.name)); }
 function renderMusicLib(q) {
   const used = usedSongs(), grid = $('#libGrid');
-  const list = SONGS.library.filter(n => !q || n.toLowerCase().includes(q));
+  const feel = SONGS.feel || {};  // a few words per song from the song listener
+  const list = SONGS.library.filter(n => !q || n.toLowerCase().includes(q) || (feel[n] || '').toLowerCase().includes(q));
   grid.innerHTML = moreMusic() + (list.map(n => {
     const folder = n.includes('/') ? n.split('/').slice(0, -1).join(' / ') : 'Music for Videos';
     return `<div class="song${libPlaying === n ? ' playing' : ''}${used.has(n) ? ' inuse' : ''}" draggable="true" data-songname="${esc(n)}" title="${esc(n)}">
       <button class="mini" data-listen>${libPlaying === n ? '❚❚' : '▶'}</button>
-      <div class="nm"><b>${esc(songShort(n))}</b><small>${esc(folder)}</small></div>
+      <div class="nm"><b>${esc(songShort(n))}</b>${feel[n] ? `<small class="feel">${esc(feel[n])}</small>` : ''}<small>${esc(folder)}</small></div>
       <button class="mini" data-usesong>Use</button></div>`;
   }).join('') || '<div class="note">No songs match.</div>');
 }

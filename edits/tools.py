@@ -55,6 +55,12 @@ def render_python():
     return sys.executable
 
 
+def listen_python():
+    """The Python with the song listener's parts (edits/listen.py), or None if setup hasn't added it."""
+    f = TOOLS / "listen" / "bin" / "python"
+    return str(f) if f.exists() else None
+
+
 def claude():
     return find("claude") or str(HOME / ".local" / "bin" / "claude")
 
