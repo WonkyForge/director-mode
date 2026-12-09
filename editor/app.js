@@ -125,7 +125,7 @@ const songAudio = new Map();  // song name -> Audio
 function songURL(name) { return SONGS.loops.includes(name) ? null : '/media/lib/' + name.split('/').map(encodeURIComponent).join('/'); }
 async function audioFor(name) {
   if (songAudio.has(name)) return songAudio.get(name);
-  const a = new Audio(); a.preload = 'auto'; a.loop = true; songAudio.set(name, a); a._song = name; for (const k of ['seeking', 'waiting', 'pause', 'play']) a.addEventListener(k, () => logEvt(k, a));
+  const a = new Audio(); a.preload = 'auto'; a.loop = true; songAudio.set(name, a); a._song = name; for (const k of ['seeking', 'waiting', 'stalled', 'pause', 'play', 'playing']) a.addEventListener(k, () => logEvt(k, a));
   let url = songURL(name);
   if (!url) { try { url = (await fetch(`/api/music?song=${encodeURIComponent(name)}&len=600`).then(r => r.json())).url; } catch (e) { return a; } }
   a.src = url; return a;
@@ -168,7 +168,7 @@ function audioForClip(c) {
   let a = clipAudio.get(c.id);
   if (!a || a._song !== c.song) {
     if (a) a.pause();
-    a = new Audio(); a.preload = 'auto'; a.loop = true; a._song = c.song; for (const k of ['seeking', 'waiting', 'pause', 'play']) a.addEventListener(k, () => logEvt(k, a));
+    a = new Audio(); a.preload = 'auto'; a.loop = true; a._song = c.song; for (const k of ['seeking', 'waiting', 'stalled', 'pause', 'play', 'playing']) a.addEventListener(k, () => logEvt(k, a));
     const u = songURL(c.song); if (u) a.src = u;
     clipAudio.set(c.id, a);
   }
@@ -223,14 +223,18 @@ function drawMusicWaves() {
 // Keep a song in step with the red line. The music leads: if it's a little ahead (a clip was slow to start, which
 // happens in Safari and the Mac app), the red line catches up to it. Pulling the music back made it repeat a beat at
 // the start of clips (heard in the Mac app). Only a big gap moves the music.
-let musicLead = 0;
+// During photos (no video clip on screen) the music is the clock: if it falls a little behind the red line, the red
+// line waits for it instead of the music being moved. Moving it was a small skip in the music at every picture change
+// in the Mac app, where a new picture takes a moment to load.
+let musicLead = 0, musicBehind = 0;
 function musicSync(a, want) {
   if (!playing) { if (!a.paused) a.pause(); return; }
   const ahead = a.currentTime - want;
   if (a.paused) { if (Math.abs(ahead) > 0.3) a.currentTime = want; a.play().catch(() => {}); return; }
   if (a.seeking) return;
-  if (ahead > 0.03 && ahead < 1.5) { musicLead = Math.max(musicLead, ahead); return; }
-  if (Math.abs(ahead) > 0.4) a.currentTime = want;
+  if (ahead > 0.03 && ahead < 1.5) { musicLead = Math.max(musicLead, ahead); logEvt('lead ' + ahead.toFixed(3), a); return; }
+  if (!activeIt && ahead < -0.03 && ahead > -1.5) { musicBehind = Math.max(musicBehind, -ahead); return; }
+  if (Math.abs(ahead) > 0.4) { logEvt('jump ' + ahead.toFixed(3), a); a.currentTime = want; }
 }
 function playPieces(t, it) {
   const lvl = it ? musicLevel(it) : 0, live = new Set();
@@ -1024,6 +1028,11 @@ function mediaEl(src, live) {
   w._c.appendChild(v); w._v = v; return w;
 }
 const photoEls = new Map(), overEls = new Map();
+function photoElFor(item) {
+  let el = photoEls.get(item.id); const key = item.src + (hasLive(item) ? ':live' : '');
+  if (!el || el._src !== key) { el?.remove(); el = mediaEl(item.src, hasLive(item)); el._src = key; el.style.opacity = 0; photoEls.set(item.id, el); layerMain.appendChild(el); }
+  return el;
+}
 
 function photoCanvas(src) {
   const wrap = document.createElement('div'); wrap.className = 'pwrap';
@@ -1128,8 +1137,7 @@ function renderFrame() {
       if (playing && st < end) runVideo(v, st);
       else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - st) > 0.02) v.currentTime = st; }
     } else {
-      let el = photoEls.get(item.id); const key = item.src + (hasLive(item) ? ':live' : '');
-      if (!el || el._src !== key) { el?.remove(); el = mediaEl(item.src, hasLive(item)); el._src = key; photoEls.set(item.id, el); layerMain.appendChild(el); }
+      const el = photoElFor(item);
       shown.add(el); el.style.opacity = opacity; el.style.zIndex = isActive ? 2 : 1; resetMove(el); applyColor(el, item.color);
       applyMotion(el._c, item.motion || MOVES.still(), lt / item._dur); frameFit(el._c, item, ASPECT[item.src]);
       if (el._v) syncLive(el._v, lt, item._dur, LIVE[item.src].dur);
@@ -1155,6 +1163,8 @@ function renderFrame() {
     if (fo && lt > it._dur - fo) black = Math.max(black, (lt - (it._dur - fo)) / fo);
     // preload the next clip
     const nx = P.items[i0 + 1];
+    // load the next photo ahead of time (hidden), so it doesn't have to load the moment it comes on
+    if (nx && nx.kind === 'photo' && nx._start - t < 2.5) photoElFor(nx);
     // (never with a player that's on screen: during a blend, taking one rewound it and flashed the wrong clip)
     if (nx && nx.kind === 'clip' && nx._start - t < 2.5 && (vids.some(v => v._id === nx.id) || vids.some(v => !shown.has(v)))) {
       const v = getVideo(nx, shown), rem = nx._start - t;
@@ -1237,27 +1247,45 @@ function tick(now) {
   else if (it && v && !v.paused && !v.seeking && v.readyState >= 3 && itemAt(playhead) === it) {
     const vt = it._start + (v.currentTime - it.in);
     playhead = Math.abs(vt - (playhead + dt)) < 0.5 ? Math.max(vt, playhead) : playhead + dt;
-  } else playhead += dt;
+  } else { playhead += Math.max(0, dt - musicBehind); }
+  musicBehind = 0;
   if (musicLead) { playhead += musicLead; musicLead = 0; }  // the music was ahead: catch up to it
   if (playhead >= total) { playhead = total - 0.001; togglePlay(false); }
-  renderFrame(); keepPlayheadVisible(); logFrame(dt);
+  const w0 = performance.now(); renderFrame(); keepPlayheadVisible(); logFrame(dt, performance.now() - w0);
   requestAnimationFrame(tick);
 }
 // Playback recorder: while a video plays, note what each player is doing, so hitches in the Mac app can be found
 // (it uses Safari's engine, which acts differently from Chrome). Sent to the editor's log when playback stops.
-// Off unless turned on for testing: localStorage.playlog = '1' in the editor's page.
-const PLAYLOG_ON = (() => { try { return localStorage.getItem('playlog') === '1'; } catch (e) { return false; } })();
+// Off unless turned on for testing: localStorage.playlog = '1' in the editor's page, or Ctrl+Shift+L (switches it on or off).
+// TEMPORARY (2026-12-08): on for everyone while the music dip is tracked down. Put back to `false` after.
+let PLAYLOG_ON = true || (() => { try { return localStorage.getItem('playlog') === '1'; } catch (e) { return false; } })();
+addEventListener('keydown', e => {
+  if (!(e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l')) return;
+  e.preventDefault(); PLAYLOG_ON = !PLAYLOG_ON;
+  try { PLAYLOG_ON ? localStorage.setItem('playlog', '1') : localStorage.removeItem('playlog'); } catch (err) {}
+  status(PLAYLOG_ON ? 'Playback recorder ON: press play, then stop' : 'Playback recorder off');
+}, true);
 let playLog = null;
 function logEvt(kind, el) { if (playLog && playLog.ev.length < 4000) playLog.ev.push([+(performance.now() - playLog.t0).toFixed(0), +playhead.toFixed(2), kind, el._id || el._song || '?', +el.currentTime.toFixed(2)]); }
 for (const v of vids) for (const k of ['seeking', 'waiting', 'stalled', 'pause', 'play', 'playing']) v.addEventListener(k, () => logEvt(k, v));
-function logFrame(dt) {
+// each frame: time, red line, clip on screen, waiting, players, then: time since last frame (ms), time spent drawing (ms),
+// the piece at the red line, and each music player [piece, where it is in the song, paused, ready, volume]
+function logFrame(dt, work) {
   if (!playLog || playLog.fr.length > 20000) return;
+  const at = itemAt(playhead);
   playLog.fr.push([+(performance.now() - playLog.t0).toFixed(0), +playhead.toFixed(3), activeIt && activeIt.id, videoWait ? 1 : 0,
-    vids.map(v => [v._id || '', +v.currentTime.toFixed(3), v.paused ? 1 : 0, v.seeking ? 1 : 0, v.readyState, +(+v._wrap.style.opacity || 0).toFixed(2), v.muted ? 1 : 0])]);
+    vids.map(v => [v._id || '', +v.currentTime.toFixed(3), v.paused ? 1 : 0, v.seeking ? 1 : 0, v.readyState, +(+v._wrap.style.opacity || 0).toFixed(2), v.muted ? 1 : 0]),
+    +(dt * 1000).toFixed(1), +work.toFixed(1), at && at.id,
+    [...clipAudio].map(([id, a]) => [id, +a.currentTime.toFixed(3), a.paused ? 1 : 0, a.readyState, +a.volume.toFixed(3)])]);
 }
 function togglePlay(on = !playing) {
-  if (on && !playing && PLAYLOG_ON) playLog = { when: new Date().toISOString(), ua: navigator.userAgent, from: playhead, t0: performance.now(), ev: [], fr: [] };
-  if (!on && playing && playLog) { fetch('/api/playlog', { method: 'POST', body: JSON.stringify(playLog) }).catch(() => {}); playLog = null; }
+  if (on && !playing && PLAYLOG_ON) { playLog = { when: new Date().toISOString(), ua: navigator.userAgent, from: playhead, t0: performance.now(), ev: [], fr: [] }; status('Recording playback for Claude…'); }
+  if (!on && playing && playLog) {
+    fetch('/api/playlog', { method: 'POST', body: JSON.stringify(playLog) })
+      .then(r => status(r.ok ? 'Playback recording saved for Claude' : 'Playback recording NOT saved (' + r.status + ')'))
+      .catch(e => status('Playback recording NOT saved (' + e + ')'));
+    playLog = null;
+  }
   playing = on; $('#playBtn').textContent = playing ? '❚❚' : '▶';
   if (playing && libPlaying) { libAudio.pause(); libPlaying = null; if (libTab === 'music') renderLibrary(); }
   if (playing) { if (playhead >= total - 0.05) playhead = 0; last = performance.now(); requestAnimationFrame(tick); }
