@@ -538,7 +538,11 @@ def update():
     retire_old_name()
     if check_skill()[0]:  # only if it points to this copy
         fix_skill()  # the note that teaches Claude about the editor may have changed too
-    say("UPDATED: Quit the Director Mode app and open it again to use the new version.")
+    try:
+        ver = json.loads((ROOT / "version.json").read_text()).get("version")
+    except (OSError, ValueError):
+        ver = None
+    say(f"UPDATED{' to version ' + ver if ver else ''}: Quit the Director Mode app and open it again to use the new version.")
     return 0
 
 

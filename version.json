@@ -1,0 +1,20 @@
+{
+  "version": "1.1",
+  "changes": [
+    {
+      "version": "1.1",
+      "date": "2026-12-10",
+      "new": [
+        "Claude can now hear your songs (their feel, speed and big moments) and pick music that fits.",
+        "The Music tab has a Find more free music row with links to five free music sites.",
+        "Smoother preview: the music no longer skips when the picture changes.",
+        "When a new version is ready, an Update ready button shows at the top of the editor."
+      ]
+    },
+    {
+      "version": "1.0",
+      "date": "2026-12-04",
+      "new": ["The first version shared on GitHub."]
+    }
+  ]
+}

@@ -2415,4 +2415,34 @@ addEventListener('keydown', e => {
 }, true);
 function maybeFirstTour() { let done = false; try { done = !!localStorage.getItem('tourDone'); } catch (e) {} if (!done) setTimeout(startTour, 600); }
 
+/* ---------- Update notice: a newer version is on GitHub ---------- */
+async function checkUpdate() {
+  const r = await fetch('/api/update').then(r => r.json()).catch(() => null);
+  if (!r) return;
+  document.getElementById('updBtn')?.remove();
+  if (!r.latest) return;
+  const b = document.createElement('button');
+  b.id = 'updBtn'; b.textContent = '✨ Update ready';
+  b.title = `Director Mode ${r.latest} is ready. You have ${r.current}.`;
+  b.onclick = e => { e.stopPropagation(); showUpdate(r); };
+  $('#setBtn').before(b);
+}
+function showUpdate(r) {
+  let el = document.getElementById('updPop');
+  if (el) { el.remove(); return; }
+  el = document.createElement('div'); el.id = 'updPop';
+  const phrase = 'update my video editor';
+  el.innerHTML = `<b>Director Mode ${esc(r.latest)} is ready</b><small>You have version ${esc(r.current)}.</small>
+    <div class="h">What's new</div><ul>${r.new.flatMap(c => c.new || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+    <div class="h">To get it</div><p>Tell Claude: <b>"${phrase}"</b> <button data-copy>Copy</button></p>
+    <p class="note">Your projects, music and settings stay just as they are. When Claude is done, quit Director Mode and open it again.</p>
+    <div class="end"><button data-close>Got it</button></div>`;
+  el.onclick = e => e.stopPropagation();
+  el.querySelector('[data-copy]').onclick = async e => { try { await navigator.clipboard.writeText(phrase); e.target.textContent = '✓ Copied'; } catch (err) {} };
+  el.querySelector('[data-close]').onclick = () => el.remove();
+  document.body.appendChild(el);
+  setTimeout(() => addEventListener('click', function off() { el.remove(); removeEventListener('click', off); }), 0);
+}
+checkUpdate(); setInterval(checkUpdate, 6 * 3600 * 1000);
+
 load();

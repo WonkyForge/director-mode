@@ -440,3 +440,18 @@ button.startdraft{font-size:15px;padding:9px 18px;border-radius:9px;margin-top:8
 #setBox .saved{font-size:13px;color:#F2A93B}
 #setBox .x{position:absolute;top:10px;right:10px;background:none;border:none;color:var(--muted,#A3A6AD);font-size:15px;padding:4px 8px}
 header #setBtn{border-radius:50%;width:28px;height:28px;padding:0;min-width:0;font-size:17px;line-height:1}
+
+/* Update notice */
+header #updBtn{background:#2a2410;border:1px solid #6b5a1c;color:#FFD23F;border-radius:14px;padding:4px 11px;font-size:12.5px;font-weight:700}
+header #updBtn:hover{background:#3a3214}
+#updPop{position:fixed;top:52px;right:14px;z-index:900;width:330px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 12px 40px #000a;font-size:13px;line-height:1.45}
+#updPop b{display:block;font-size:14.5px}
+#updPop small{color:var(--muted)}
+#updPop .h{margin:10px 0 3px;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+#updPop ul{margin:0;padding-left:18px}
+#updPop li{margin:2px 0}
+#updPop p{margin:4px 0}
+#updPop p b{display:inline;font-size:13px}
+#updPop .note{color:var(--muted);font-size:12px}
+#updPop [data-copy]{font-size:11.5px;padding:2px 8px;margin-left:4px}
+#updPop .end{text-align:right;margin-top:8px}

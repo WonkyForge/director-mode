@@ -14,4 +14,5 @@ This folder is the Director Mode app. The person you're helping may be new to Cl
 - Helper programs (ffmpeg, whisper, the render browser, claude) are found in one place: edits/tools.py. It looks in the editor's own .tools folder first, then the usual Mac places. Don't hard-code tool paths anywhere else.
 - The setup helper is setup.py (what it does and how Claude walks someone through it: SETUP.md). If the editor gains a new helper program, add it to both.
 - The editor runs at http://localhost:4849. `python3 editor/server.py` starts it; the "Director Mode" app opens it in its own window. After changing app/DirectorMode.swift or app/icon.svg, rebuild the app with `app/make-app.sh`.
+- Before each push to GitHub, raise the number in version.json and add a plain-words "what's new" entry at the top. People see it in the editor's Update ready note. (`AVE_UPDATE_CHECK` points the check somewhere else, for tests.)
 - For tests, `AVE_PORT` and `AVE_PROJECTS_FOLDER` run a second editor with its own projects, so tests never touch the real ones.

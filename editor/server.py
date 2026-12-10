@@ -3,7 +3,7 @@
 Run:  python3 editor/server.py      then open http://localhost:4849
 Your projects live in My Video Projects (see edits/paths.py). The page edits one project at a time.
 """
-import hashlib, json, os, re, sys, pathlib, subprocess, tempfile, shutil, datetime, threading
+import hashlib, json, os, re, sys, pathlib, subprocess, tempfile, shutil, datetime, threading, time, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 
@@ -35,6 +35,39 @@ def use(p):
 
 
 use(paths.current())
+# ---------- Update notice: is a newer version on GitHub? ----------
+# version.json holds this copy's version and a plain-words list of what each version added.
+# The editor compares it with the one on GitHub (at most every 6 hours) and shows "Update ready".
+VERSION_FILE = ROOT / "version.json"
+UPDATE_CHECK = os.environ.get("AVE_UPDATE_CHECK") or "https://raw.githubusercontent.com/WonkyForge/director-mode/main/version.json"
+_update = {"t": 0, "there": None}
+
+
+def vnum(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v))) or (0,)
+
+
+def update_info():
+    try:
+        here = json.loads(VERSION_FILE.read_text()).get("version", "0")
+    except (OSError, ValueError):
+        here = "0"
+    now = time.time()
+    if now - _update["t"] > (6 * 3600 if _update["there"] else 600):  # if offline, try again in 10 minutes
+        _update["t"] = now
+        try:
+            with urllib.request.urlopen(UPDATE_CHECK, timeout=5) as r:
+                _update["there"] = json.loads(r.read().decode())
+        except Exception:
+            pass  # no internet or GitHub is down: just no notice
+    out = {"current": here}
+    there = _update["there"]
+    if there and vnum(there.get("version")) > vnum(here):
+        out["latest"] = there.get("version")
+        out["new"] = [c for c in there.get("changes", []) if vnum(c.get("version")) > vnum(here)][:8]
+    return out
+
+
 GETTING_READY = {}  # project folder -> {"state": "running"|"done"|"failed", "started": time}
 
 
@@ -174,6 +207,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_file(photo_med(p[len("/media/photo/"):-4]))
             if p.startswith("/media/music/"):
                 return self.send_file(safe(WORK / "music", p[len("/media/music/"):]))
+            if p == "/api/update":  # is there a newer version of the editor? (the Update ready button)
+                return self.send_json(update_info())
             if p == "/api/library":
                 return self.send_file(WORK / "library.json")
             if p == "/api/wave":  # sound wave of a video, so you can see where the talking and the quiet are

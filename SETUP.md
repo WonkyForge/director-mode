@@ -30,7 +30,7 @@ A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
 
 ## Updating
 When they ask to update the editor (or get the newest version), run `python3 setup.py update`. It saves their own changes to the editor first (as "My changes"), brings in the new version, checks that any new helper programs are there, and ends with one of:
-- `UPDATED`: tell them in a sentence or two what's new (it lists the updates), and to quit and reopen the Director Mode app.
+- `UPDATED`: tell them in a sentence or two what's new (version.json has it in plain words, under the new version number), and to quit and reopen the Director Mode app.
 - `ALL SET`: they already have the newest version.
 - `CLASH`: the update and their own changes changed the same lines, so nothing was changed. Fit them together: run `git merge origin/main` in the editor folder, open each file it names, and keep both the update and what their change was for. If you can't tell what they'd want, ask them in plain words. Then `git add -A && git commit --no-edit` and run `python3 setup.py update` again. If it gets messy, `git merge --abort` puts everything back.
 - `NEEDS ATTENTION`: read the message and help.
