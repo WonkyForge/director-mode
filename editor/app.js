@@ -1061,10 +1061,18 @@ function frameFit(c, obj, ar) {
   c.querySelectorAll('img, video').forEach(e => e.style.objectPosition = pos);
   const bg = c.querySelector('.bg'); if (bg) bg.style.display = cover ? 'none' : 'block';
 }
+// The preview keeps the video's exact shape at any window size, so pictures crop the same way as in the
+// finished video. (CSS alone let it stretch when the window was narrow: found by the match test, tests/match.py.)
+function sizeStage() {
+  const v = $('#viewer'), ar = frameAR(), bw = v.clientWidth, bh = v.clientHeight; if (!bw || !bh) return;
+  const w = Math.min(bw, bh * ar);
+  stage.style.width = Math.floor(w) + 'px'; stage.style.height = Math.floor(w / ar) + 'px';
+}
+new ResizeObserver(() => { sizeStage(); if (P) renderFrame(); }).observe($('#viewer'));
 function applyShape() {
   const sh = shapeOf(), dw = designW(), dh = Math.round(dw / frameAR());
   if (stage.dataset.shape !== sh) {
-    stage.dataset.shape = sh; stage.style.aspectRatio = String(frameAR());
+    stage.dataset.shape = sh; stage.style.aspectRatio = String(frameAR()); sizeStage();
     $('#mCanvasWrap').style.aspectRatio = String(frameAR());
     layerText.style.setProperty('--dw', dw + 'px'); layerText.style.setProperty('--dh', dh + 'px');
     document.querySelectorAll('#shapeBar button').forEach(b => b.classList.toggle('on', b.dataset.shape === sh));

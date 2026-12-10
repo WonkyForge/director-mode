@@ -168,6 +168,17 @@ def anim_title(tx):
     return p
 
 
+_SOUND = {}
+
+
+def has_sound(path):
+    """Does this video have a sound track? (Many stock clips don't.)"""
+    if str(path) not in _SOUND:
+        out = run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(path)])
+        _SOUND[str(path)] = bool(out.strip())
+    return _SOUND[str(path)]
+
+
 def frames(it):
     """A piece's length in whole video frames (the editor uses the same rule), so nothing drifts by the end."""
     raw = (it["out"] - it["in"]) if it["kind"] == "clip" else it["dur"]
@@ -236,6 +247,8 @@ def segment(items, i):
     else:
         cmd += ["-i", str(picture(it["src"], d, it["motion"], it.get("live"), look_of(it)))]
         fc.append(f"[0:v]fps={FPS},setsar=1[v0]")
+        has_audio = False
+    if has_audio and not has_sound(base):  # many stock clips have no sound track at all
         has_audio = False
     cur = "v0"
     if color_filter(it.get("color")):

@@ -16,3 +16,4 @@ This folder is the Director Mode app. The person you're helping may be new to Cl
 - The editor runs at http://localhost:4849. `python3 editor/server.py` starts it; the "Director Mode" app opens it in its own window. After changing app/DirectorMode.swift or app/icon.svg, rebuild the app with `app/make-app.sh`.
 - Before each push to GitHub, raise the number in version.json and add a plain-words "what's new" entry at the top. People see it in the editor's Update ready note. (`AVE_UPDATE_CHECK` points the check somewhere else, for tests.)
 - For tests, `AVE_PORT` and `AVE_PROJECTS_FOLDER` run a second editor with its own projects, so tests never touch the real ones.
+- Match test: `"$(python3 edits/tools.py python)" tests/match.py "<project folder>" <video>` checks that the preview and the finished video look the same (it uses its own test editor). Run it after changing how anything is drawn, and look at the pictures it makes.

@@ -22,6 +22,8 @@ def run(cmd):
     if r.returncode != 0:
         print("FAILED:", " ".join(shlex.quote(c) for c in cmd))
         print(r.stderr[-3000:])
+        if pathlib.Path(cmd[0]).name == "ffmpeg" and pathlib.Path(cmd[-1]).suffix:  # a half-made file must never be reused
+            pathlib.Path(cmd[-1]).unlink(missing_ok=True)
         sys.exit(1)
     return r.stdout
 
