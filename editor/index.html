@@ -38,6 +38,7 @@
             <div id="layerText" class="ov"></div>
             <div id="black"></div>
             <div id="white"></div>
+            <div id="sampleTag" hidden></div>
           </div>
           <div id="chatBox" hidden>
             <div class="chead"><b>Claude</b><span class="grow"></span><button id="chatClose" class="iconBtn" title="Hide the chat">✕</button></div>
@@ -83,8 +84,8 @@
     <section id="timelineWrap">
       <div id="rowLabels">
         <div class="rl ruler-l"></div>
-        <div class="rl"><i class="dotc" style="background:var(--words)"></i>Words</div>
-        <div class="rl"><i class="dotc" style="background:var(--over)"></i>Over</div>
+        <div class="rl" data-rl="words"><i class="dotc" style="background:var(--words)"></i>Words<button class="rowAdd" data-addrow="words" title="Add a Words row (for words that show at the same time)">+</button></div>
+        <div class="rl" data-rl="over"><i class="dotc" style="background:var(--over)"></i>Over<button class="rowAdd" data-addrow="over" title="Add an Over row (for pictures on top of pictures)">+</button></div>
         <div class="rl main-l"><i class="dotc" style="background:var(--photo)"></i>Main</div>
         <div class="rl sound-l"><i class="dotc" style="background:var(--sound)"></i>Sound</div>
         <div class="rl"><i class="dotc" style="background:var(--music)"></i>Music</div>
@@ -93,9 +94,9 @@
       <div id="timeline">
         <div id="tlInner">
           <div id="ruler"></div>
-          <div class="row" id="rowText"></div>
-          <div class="row" id="rowOver"></div>
-          <div class="row" id="rowMain"></div>
+          <div class="row" id="rowText" data-row="words"></div>
+          <div class="row" id="rowOver" data-row="over"></div>
+          <div class="row" id="rowMain" data-row="main"></div>
           <div class="row" id="rowSound"></div>
           <div class="row" id="rowMusic"></div>
           <div class="row" id="rowMusic2"></div>

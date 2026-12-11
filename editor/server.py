@@ -14,7 +14,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 lock = threading.Lock()
 sys.path.insert(0, str(ROOT / "edits"))
 import settings as S  # your name and music folder (settings.json)
-import paths, archive, tools, space
+import paths, archive, tools, space, pieces
 import build as B
 PORT = S.PORT  # 4849, or AVE_PORT for tests
 
@@ -223,11 +223,17 @@ class H(BaseHTTPRequestHandler):
                 f = safe(EDITS, name + ".json")
                 if not f.exists():
                     return self.send_error(404)
-                ver = str(f.stat().st_mtime_ns)
-                try:
-                    proj = json.loads(f.read_text())
-                except json.JSONDecodeError:  # caught it halfway through being written; the editor asks again
-                    return self.send_json({"busy": True}, 503)
+                with lock:
+                    ver = str(f.stat().st_mtime_ns)
+                    try:
+                        # 2.0: words and pictures on top are "pieces". A 1.x file (or words Claude wrote the old way)
+                        # is turned into pieces and saved that way right away, so every reader sees the same pieces.
+                        proj, conv = pieces.convert_file(f, KEEP / "history")
+                    except json.JSONDecodeError:  # caught it halfway through being written; the editor asks again
+                        return self.send_json({"busy": True}, 503)
+                    if conv and str(f.stat().st_mtime_ns) == ver:
+                        f.write_text(json.dumps(proj, ensure_ascii=False, indent=1))
+                        ver = str(f.stat().st_mtime_ns)
                 return self.send_json({"version": ver, "project": proj})
             if p == "/api/autocolor":  # "Auto fix" button: gentle color settings from a few frames
                 return self.send_json(auto_color(q.get("src", [""])[0], float(q.get("a", ["0"])[0]), float(q.get("b", ["0"])[0])))
@@ -629,9 +635,11 @@ CLAUDE = tools.claude()
 SYSTEM = """You are Claude, co-editing a video with {who} inside Director Mode (a page on their computer). They edit by hand, you edit by changing the project file, and you both see the same edit.
 Don't assume they know code. Answer in a few short, plain sentences with everyday words.
 The project folder is {proj} (your working folder). The editor app's code and notes are in {app}.
-The edit lives in Videos/{name}.json (described in the app's README.md and AGENTS.md: items are clips or photos in order, with in/out
-or dur, texts, overlays, motion boxes, fades, transitions, volume, music, song, song_vol, live). To change the edit, edit that
-file directly: keep it valid JSON, keep existing ids, give new items a new unique id, times are seconds.
+The edit lives in Videos/{name}.json (the full format is in {app}/GUIDE.md: "items" are the clips and photos on the main row in
+order, with in/out or dur, motion boxes, fades, transitions, volume, music, live; "pieces" are the words and pictures on top, each
+on a row (words, words2..., over, over2...) and riding on the item it starts on: "at" = that item's id, "off" = seconds into it,
+"len"; words have "what" (caption, banner, title, next or an animated style) and "set" {a, b, c}). To change the edit, edit that
+file directly: keep it valid JSON, keep existing ids, give new items and pieces a new unique id, times are seconds.
 The editor shows your changes the moment the file changes, and they can press Undo.
 📍 tags in their message mark spots they clicked on the timeline while talking or typing, right where they said "here" or "this one". Each tag says which piece (clip 4 = the 4th piece on the main row) and the time in the video; the part in [brackets] gives the item id and file. Trust the tags over your own guess.
 .helper/state_{name}.json says what they have selected and where the red line is ("this clip", "here"), plus their recent changes. Helpful files: .project/transcripts/<video>.srt (what people

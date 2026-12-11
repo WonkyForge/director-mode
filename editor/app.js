@@ -7,7 +7,8 @@ const $ = s => document.querySelector(s);
 const NAME = new URLSearchParams(location.search).get('p') || 'video1';
 const FPS = 30;
 let OPEN_PROJECT = null, P = null, LIB = {videos: [], photos: []}, VDUR = {}, ASPECT = {}, LIVE = {};
-let sel = null;            // {type:'item'|'over'|'text', id, k}
+let SAMPLE = null;         // an effect sample playing on the picture (see playSample); nothing about it is saved
+let sel = null;            // {type:'item'|'over'|'text'|'mclip'|'song', id (the main-row item), pid (a words or Over piece)}
 let playhead = 0, playing = false, total = 0, pps = 10;
 let dragging = false, claudeTurn = 0;
 let undo = [], redo = [], saveTimer = null, libTab = 'videos', VERSION = '', SONGS = {library: [], loops: []};
@@ -70,7 +71,50 @@ function layout() {
   total = t;
   // music pieces stay connected to the clip they start on (like Final Cut), so trimming earlier clips carries them along
   if (MC()) MC().forEach(c => { const it = c.at && P.items.find(x => x.id === c.at); if (it) c.start = r2(Math.max(0, it._start + (c.off || 0))); else anchorPiece(c); });
+  placePieces();
 }
+/* ---------- 2.0 pieces: the words and pictures on the Words and Over rows ----------
+   One "pieces" list in the video file. Each piece rides on the main-row item it starts on ("at", "off" seconds into it),
+   so moving or trimming earlier clips carries it along. edits/pieces.py has the same rules (the helper turns 1.x files into
+   pieces before the editor sees them, and the video maker puts them back on their items). Extra rows are listed in "rows". */
+const PCS = () => (P.pieces = P.pieces || []);
+const xrows = () => (P.rows = P.rows || []);
+const pieceById = id => id && PCS().find(p => p.id === id);
+const rowKind = r => String(r || 'words').replace(/\d+$/, '');
+const rowNum = r => +((String(r).match(/\d+$/) || [1])[0]);
+const rowName = r => (rowKind(r) === 'words' ? 'Words' : 'Over') + (rowNum(r) > 1 ? ' ' + rowNum(r) : '');
+const isWords = p => rowKind(p.row) === 'words';
+const rowsOf = kind => [kind, ...xrows().filter(r => rowKind(r) === kind && rowNum(r) > 1).sort((a, b) => rowNum(a) - rowNum(b))];
+const txOf = p => ({type: p.what, ...(p.set || {}), len: p.len});  // a words piece in the shape the drawing code knows
+function placePieces() {
+  PCS().forEach(p => {
+    if (!p.row) p.row = /^(photo|video)$/.test(p.what) ? 'over' : 'words';
+    if (!(p.len > 0)) p.len = 3;
+    const it = p.at && findItem(p.at);
+    if (it) { p._start = Math.max(0, it._start + (+p.off || 0)); p.start = r2(p._start); }
+    else { p._start = Math.max(0, +p.start || 0); anchorP(p); }  // its clip is gone: it stays put and rides on what's there now
+  });
+}
+function anchorP(p) {  // remember which item a piece starts on, and how far into it
+  const it = itemAt(clamp(p._start, 0, Math.max(0, total - 1e-3))) || P.items[0]; if (!it) return;
+  p.at = it.id; p.off = r2(p._start - it._start); p.start = r2(p._start);
+}
+// Is this row free between a and b? Then the first free row (wanted one first), adding Words 2, Over 2... when none is.
+function fits(row, a, b, self) { return !PCS().some(q => q !== self && q.row === row && a < q._start + q.len - 1e-3 && q._start < b - 1e-3); }
+function freeRow(kind, a, b, self, want) {
+  const list = rowsOf(kind), w = want && rowKind(want) === kind ? want : kind;
+  for (const r of [w, ...list.filter(x => rowNum(x) > rowNum(w))]) if (fits(r, a, b, self)) return r;
+  const r = kind + (Math.max(...list.map(rowNum)) + 1); xrows().push(r); return r;
+}
+let pidn = 1;
+function newPid() { let id; do { id = 'g' + (pidn++); } while (pieceById(id) || findItem(id)); return id; }
+function newPieceOn(it, off, fields, want) {  // a new piece "off" seconds into item it, on the wanted row or the next free one
+  const p = {id: newPid(), ...fields, at: it.id, off: r2(off)};
+  p._start = it._start + p.off; p.start = r2(p._start);
+  p.row = freeRow(/^(photo|video)$/.test(p.what) ? 'over' : 'words', p._start, p._start + p.len, p, want);
+  PCS().push(p); return p;
+}
+const delPiece = p => { const k = PCS().indexOf(p); if (k >= 0) PCS().splice(k, 1); };
 function itemAt(t) {
   let cur = null;
   for (const it of P.items) if (it._start <= t + 1e-6) cur = it; else break;
@@ -344,12 +388,12 @@ function songOptions(cur, none) {
 /* ---------- undo / save ----------
    One undo list for you and Claude. Each step remembers who made it and what the video looked like
    before, so the History list can say "Claude shortened clip 4" or "You moved a photo". */
-function snapshot() { return JSON.stringify({items: P.items, music: P.music, notes: P.notes, brief: P.brief, beat: P.beat}, (k, v) => k.startsWith('_') ? undefined : v); }
+function snapshot() { return JSON.stringify({items: P.items, pieces: P.pieces || [], rows: P.rows || [], music: P.music, notes: P.notes, brief: P.brief, beat: P.beat}, (k, v) => k.startsWith('_') ? undefined : v); }
 function pushUndo(who = 'you', tag = null) {
   const top = undo[undo.length - 1], now = snapshot();
   if (top && top.snap === now && !top.label) undo.pop();  // the last step turned out to change nothing
   undo.push({snap: snapshot(), who, tag, at: Date.now()}); if (undo.length > 200) undo.shift(); redo = []; renderHistory(); }
-function restore(s) { const o = JSON.parse(s); P.items = o.items; P.music = o.music; P.notes = o.notes; P.brief = o.brief; if (o.beat) P.beat = o.beat; else delete P.beat; refresh(); }
+function restore(s) { const o = JSON.parse(s); P.items = o.items; P.pieces = o.pieces || []; P.rows = o.rows || []; P.music = o.music; P.notes = o.notes; P.brief = o.brief; if (o.beat) P.beat = o.beat; else delete P.beat; if (sel && sel.pid && !pieceById(sel.pid)) sel = null; refresh(); }
 function doUndo() {
   if (!undo.length || claudeBusy) return;
   const label = labelOf(undo.length - 1), e = undo.pop(); redo.push({...e, label, snap: snapshot()}); restore(e.snap);
@@ -412,7 +456,11 @@ async function checkNow(force, mine) {
 function mergeEdits(base, mine, theirs) {
   const J = v => JSON.stringify(v ?? null), pick = (b, m, t) => J(m) !== J(b) && J(t) === J(b) ? m : t;
   const out = {...theirs};
-  new Set([...Object.keys(mine), ...Object.keys(theirs)]).forEach(k => { if (k !== 'items') { const v = pick(base[k], mine[k], theirs[k]); if (v === undefined) delete out[k]; else out[k] = v; } });
+  new Set([...Object.keys(mine), ...Object.keys(theirs)]).forEach(k => { if (k !== 'items' && k !== 'pieces') { const v = pick(base[k], mine[k], theirs[k]); if (v === undefined) delete out[k]; else out[k] = v; } });
+  // words and Over pieces: the same rule, one piece at a time
+  const pm = new Map((mine.pieces || []).map(x => [x.id, x])), pt = new Map((theirs.pieces || []).map(x => [x.id, x])), pb = new Map((base.pieces || []).map(x => [x.id, x]));
+  const pids = [...new Set([...pt.keys(), ...pm.keys()])].filter(id => !(pb.has(id) && (!pm.has(id) || !pt.has(id))));
+  out.pieces = pids.map(id => pm.has(id) && pt.has(id) ? pick(pb.get(id), pm.get(id), pt.get(id)) : (pt.get(id) || pm.get(id)));
   const ids = p => p.items.map(x => x.id), M = new Map(mine.items.map(x => [x.id, x])), T = new Map(theirs.items.map(x => [x.id, x])), B = new Map(base.items.map(x => [x.id, x]));
   let order = J(ids(theirs)) === J(ids(base)) ? ids(mine) : ids(theirs);
   order = order.filter(id => !(B.has(id) && (!M.has(id) || !T.has(id))));   // removed by either of us
@@ -426,14 +474,15 @@ function mergeEdits(base, mine, theirs) {
   return out;
 }
 function applyOutside(proj, mine = null) {
-  const before = snapshot();
+  if (SAMPLE) { P.items = JSON.parse(SAMPLE.snap); endSample(false); }
+  const before = snapshot(), beforeJ = J0(P);
   clearTimeout(saveTimer); saveTimer = null;
   VERSION = proj.version; myVersions.add(VERSION);
   const o = proj.project, fresh = JSON.parse(JSON.stringify(o));  // a clean copy before the editor adds its own timing notes
-  const after = JSON.stringify({items: o.items, music: o.music, notes: o.notes});
+  const after = J0(o);
   P = o;
   if (P.music && P.music.song && !P.music.track) { P.music.track = P.music.song; delete P.music.song; }
-  if (after !== before) {
+  if (after !== beforeJ) {
     // While Claude works inside the editor box, its several saves become one undo step.
     const top = undo[undo.length - 1];
     if (claudeBusy && top && top.tag === claudeTurn) { /* same step */ }
@@ -443,27 +492,26 @@ function applyOutside(proj, mine = null) {
       undo.push({snap: before, who: 'claude', tag: claudeBusy ? claudeTurn : null, at: Date.now(), label}); if (undo.length > 200) undo.shift(); redo = [];
     }
   }
-  if (sel && !findItem(sel.id)) sel = null;
+  if (sel && (!findItem(sel.id) || (sel.pid && !pieceById(sel.pid)))) sel = null;
   const tl = $('#timeline'), keepScroll = tl.scrollLeft;
   layout(); playhead = clamp(playhead, 0, Math.max(0, total - 0.001));
   renderTimeline(); renderInspector(); renderFrame(); markUsed(); loadMusic();
   tl.scrollLeft = keepScroll;
   renderHistory();
-  if (after !== before) status(labelOf(undo.length - 1) + ' (Undo takes it back)');
+  if (after !== beforeJ) status(labelOf(undo.length - 1) + ' (Undo takes it back)');
   const base = baseP; baseP = fresh;
   if (mine && base) {
     // you changed something at the same moment: put your change back on top of Claude's
     const merged = mergeEdits(base, mine, JSON.parse(JSON.stringify(fresh)));
-    const m = JSON.stringify({items: merged.items, music: merged.music, notes: merged.notes, brief: merged.brief});
-    if (m !== snapshot()) {
-      pushUndo('you'); P.items = merged.items; P.music = merged.music; P.notes = merged.notes; P.brief = merged.brief; if (merged.beat) P.beat = merged.beat; else delete P.beat;
-      if (sel && !findItem(sel.id)) sel = null;
+    if (J0(merged) !== J0(JSON.parse(snapshot()))) {
+      pushUndo('you'); P.items = merged.items; P.pieces = merged.pieces || []; P.rows = merged.rows || []; P.music = merged.music; P.notes = merged.notes; P.brief = merged.brief; if (merged.beat) P.beat = merged.beat; else delete P.beat;
+      if (sel && (!findItem(sel.id) || (sel.pid && !pieceById(sel.pid)))) sel = null;
       refresh(); renderInspector();
       status('You and Claude changed the video at the same moment. Both changes are kept.');
     } else if (J0(mine) !== J0(base)) status('Claude changed the same piece you did at the same moment, so Claude\'s version was kept');
   }
 }
-const J0 = p => JSON.stringify({items: p.items, music: p.music, notes: p.notes, brief: p.brief});
+const J0 = p => JSON.stringify({items: p.items, pieces: p.pieces || [], rows: p.rows || [], music: p.music, notes: p.notes, brief: p.brief}, (k, v) => k.startsWith('_') ? undefined : v);
 setInterval(() => { checkForChanges(); }, 1000);
 addEventListener('focus', () => checkForChanges());
 document.addEventListener('focusout', () => { if (pendingFrom) setTimeout(() => checkForChanges(), 50); });
@@ -492,12 +540,6 @@ function describe(beforeStr, afterStr) {
     if (Math.abs(len(x) - len(y)) > 0.04) out.push((len(x) < len(y) ? 'shortened ' : 'lengthened ') + nm);
     else if (x.kind === 'clip' && (x.in !== y.in || x.out !== y.out)) out.push('picked a different part of ' + nm);
     if (x.src !== y.src) out.push('swapped ' + nm);
-    const tx = x.texts || [], ty = y.texts || [];
-    if (tx.length > ty.length) out.push('added words on ' + nm); else if (tx.length < ty.length) out.push('removed words from ' + nm);
-    else if (J(tx) !== J(ty)) out.push('changed the words on ' + nm);
-    const ox = x.overlays || [], oy = y.overlays || [];
-    if (ox.length > oy.length) out.push('added a photo over ' + nm); else if (ox.length < oy.length) out.push('removed a photo from ' + nm);
-    else if (J(ox) !== J(oy)) out.push(ox.some((o, k) => o.src === oy[k].src && J(o.motion) !== J(oy[k].motion)) ? 'changed a photo\'s movement on ' + nm : 'moved a photo on ' + nm);
     if (J(x.motion) !== J(y.motion)) out.push('changed the movement on ' + nm);
     if ((x.volume ?? 1) !== (y.volume ?? 1)) out.push('changed the sound of ' + nm);
     if (J(x.live) !== J(y.live)) out.push((x.live ? 'turned on' : 'turned off') + ' the Live clip on ' + nm);
@@ -506,6 +548,21 @@ function describe(beforeStr, afterStr) {
     if (x.transition !== y.transition || x.trans_len !== y.trans_len) out.push('changed the transition after ' + nm);
     if (J(x.color) !== J(y.color)) out.push('changed the color of ' + nm);
   });
+  // words and pictures on top (2.0 pieces); "start" only follows the clip it rides on, so it doesn't count
+  const PA = new Map((a.pieces || []).map(p => [p.id, p])), PB = new Map((b.pieces || []).map(p => [p.id, p]));
+  const on = p => { const i = b.items.findIndex(x => x.id === p.at); return i >= 0 ? ' on ' + what(b.items[i], i) : ''; };
+  const same = (p, q) => J({...p, start: 0}) === J({...q, start: 0});
+  (b.pieces || []).forEach(p => {
+    const q = PA.get(p.id), w = rowKind(p.row) === 'words';
+    if (!q) return out.push((w ? 'added words' : 'added a picture on top') + on(p));
+    if (same(p, q)) return;
+    if (w && (J(p.set) !== J(q.set) || p.what !== q.what)) out.push('changed the words' + on(p));
+    else if (J(p.pos) !== J(q.pos)) out.push('moved words on the screen');
+    else if (J(p.motion) !== J(q.motion)) out.push('changed a photo\'s movement' + on(p));
+    else out.push((w ? 'moved words' : 'moved a picture on top') + on(p));
+  });
+  (a.pieces || []).forEach(q => { if (!PB.has(q.id)) out.push(rowKind(q.row) === 'words' ? 'removed words' : 'removed a picture on top'); });
+  if (J(a.rows || []) !== J(b.rows || []) && !out.length) out.push('changed the rows');
   if (J(a.music) !== J(b.music)) out.push('changed the music');
   if ((a.notes || '') !== (b.notes || '')) out.push('changed the notes');
   const uniq = [...new Set(out)];
@@ -550,13 +607,14 @@ function scheduleState() { clearTimeout(stateTimer); stateTimer = setTimeout(sen
 function sendState() {
   if (!P) return;
   const desc = it => it && {id: it.id, number: P.items.indexOf(it) + 1, kind: it.kind, file: it.src, starts_at: r1(it._start), length: r1(it._dur)};
-  const cur = itemAt(playhead), it = sel && findItem(sel.id);
+  const cur = itemAt(playhead), it = sel && findItem(sel.id), sp = sel && pieceById(sel.pid);
   const st = {
     video: NAME, about: chatContext(),
     red_line: r1(playhead), red_line_shown_as: fmt(playhead), playing,
     at_red_line: cur ? {...desc(cur), seconds_into_it: r1(playhead - cur._start)} : null,
     selected: it ? {what: sel.type === 'item' ? (it.kind === 'clip' ? 'video clip' : 'photo') : sel.type === 'over' ? 'photo on top of a clip' : sel.type === 'text' ? 'words on screen' : 'music',
-      piece: desc(it), ...(sel.type === 'over' ? {overlay_number: sel.k, overlay: it.overlays[sel.k]} : sel.type === 'text' ? {text_number: sel.k, text: it.texts[sel.k]} : {})} : null,
+      piece: desc(it), ...(sp ? {words_or_picture: {...sp, row_name: rowName(sp.row), starts_at: r1(sp._start)}} : {})} : null,
+    words_and_pictures_here: PCS().filter(p => playhead >= p._start && playhead < p._start + p.len).map(p => `${p.id} on ${rowName(p.row)}: ${p.what}${p.set ? ' "' + [p.set.a, p.set.b].filter(Boolean).join(' / ').slice(0, 40) + '"' : ' ' + (p.src || '')}`),
     recent_changes: undo.slice(-10).map((e, j, arr) => labelOf(undo.length - arr.length + j)).reverse(),
     total_length: r1(total), pieces: P.items.length,
   };
@@ -724,8 +782,49 @@ function renderEffects() {
   g.innerHTML = h;
 }
 $('#gtabs').addEventListener('click', e => { const b = e.target.closest('[data-gtab]'); if (!b) return; fxTab = b.dataset.gtab; renderLibrary(); });
-$('#libGrid').addEventListener('click', e => { if (e.target.closest('.fxt')) status('Drag it onto a clip on the timeline to use it'); });
-$('#libGrid').addEventListener('dragstart', e => { const t = e.target.closest && e.target.closest('.fxt'); if (t) { e.dataTransfer.setData('text/plain', 'fx:' + t.dataset.fx); e.dataTransfer.effectAllowed = 'copy'; } });
+$('#libGrid').addEventListener('click', e => { const t = e.target.closest('.fxt'); if (t) playSample(t.dataset.fx, t); });
+$('#libGrid').addEventListener('dragstart', e => { const t = e.target.closest && e.target.closest('.fxt'); if (t) { endSample(); e.dataTransfer.setData('text/plain', 'fx:' + t.dataset.fx); e.dataTransfer.effectAllowed = 'copy'; } });
+/* Effect samples (2.0): click an effect on the shelf and it plays on the picture, on what's at the red line
+   (a movement on the nearest photo, a transition into the next piece). Nothing is saved: the video goes back
+   the moment the sample ends, you click anywhere, or Claude changes the video. */
+function playSample(fx, tile) {
+  endSample();
+  const kind = fx.split(':')[0], v = fx.slice(kind.length + 1);
+  let it = itemAt(clamp(playhead, 0, Math.max(0, total - 0.01)));
+  if (!it) return status('Add a photo or video first, then click an effect to see it');
+  const S = {snap: JSON.stringify(P.items), playhead, sel, tile};
+  let from, len;
+  if (kind === 'words') {
+    const w = wordsFor(it, v); from = playhead; len = w.len;
+    S.words = {id: 'sample', row: 'words', ...w, _start: from};
+  } else if (kind === 'moves') {
+    if (it.kind !== 'photo') it = P.items.find(x => x.kind === 'photo' && x._start >= it._start) || [...P.items].reverse().find(x => x.kind === 'photo');
+    if (!it) return status('Movements go on photos. Add a photo to see one.');
+    it.motion = MOVES[v](); from = it._start; len = Math.min(it._dur, 4);
+  } else if (kind === 'trans') {
+    let i = P.items.indexOf(it); if (i === P.items.length - 1) i--;
+    if (i < 0) return status('A transition goes between two pieces. Add another one to see it.');
+    it = P.items[i]; it.transition = v; it.trans_len = it.trans_len || 0.5; layout();
+    from = Math.max(it._start, it._start + it._dur - it._x - 1.2); len = 2.4 + it._x;
+  } else return;
+  SAMPLE = S; layout(); S.end = Math.min(total, from + len);
+  tile.classList.add('playing');
+  const name = (tile.querySelector('.fname').firstChild || {}).textContent || 'effect';
+  $('#sampleTag').innerHTML = `<b>Sample: ${esc(name)}</b><span>Drag it onto the timeline to use it</span><button title="Stop the sample">✕</button>`;
+  $('#sampleTag').hidden = false;
+  seek(from, true); if (!playing) togglePlay(true);
+}
+function endSample(putBack = true) {
+  if (!SAMPLE) return; const S = SAMPLE; SAMPLE = null;
+  S.tile.classList.remove('playing'); $('#sampleTag').hidden = true;
+  if (!putBack) return;
+  if (playing) togglePlay(false);
+  P.items = JSON.parse(S.snap); sel = S.sel; layout();
+  renderTimeline(); seek(S.playhead, true);
+}
+// a click anywhere but the effect tiles stops the sample (and puts the video back) before doing what it does
+addEventListener('pointerdown', e => { if (SAMPLE && !e.target.closest('.fxt')) endSample(); }, true);
+addEventListener('keydown', () => endSample(), true);
 // An effect dropped on the timeline at time t (row: 'main', 'over' or 'text')
 function dropEffect(fx, t, row) {
   const [kind, v] = fx.split(':'), rest = fx.slice(kind.length + 1), it = itemAt(clamp(t, 0, Math.max(0, total - 0.01)));
@@ -740,15 +839,16 @@ function dropEffect(fx, t, row) {
     commit(() => { it.transition = v; it.trans_len = it.trans_len || 0.5; sel = {type: 'item', id: it.id}; });
     seek(Math.max(0, it._start + it._dur - 1)); return status('Transition: ' + TRANS.find(x => x[0] === v)[1]);
   }
-  if (kind === 'words') { addWords(it, rest, t); seek(t, true); }
+  // words: on a Words row they start right there; dropped on a clip (Main or Over) they cover that clip
+  if (kind === 'words') addWords(it, rest, t, rowKind(row) === 'words' ? row : 'words', rowKind(row) !== 'words');
 }
 function markUsed() {
   const used = new Set();
-  P.items.forEach(it => { used.add(it.src); (it.overlays || []).forEach(o => used.add(o.src)); });
+  P.items.forEach(it => used.add(it.src)); PCS().forEach(p => { if (p.src) used.add(p.src); });
   document.querySelectorAll('.lib').forEach(el => el.classList.toggle('used', used.has(el.dataset.name)));
 }
 function makeItem(name) {
-  const common = {id: newId(), texts: [], overlays: [], fade_in: 0, fade_out: 0, transition: 'cut', trans_len: 0.5, volume: 1, music: 1};
+  const common = {id: newId(), fade_in: 0, fade_out: 0, transition: 'cut', trans_len: 0.5, volume: 1, music: 1};
   if (isPhoto(name)) return {...common, kind: 'photo', src: name, motion: MOVES.in(), ...(liveFits(name) ? {live: true, dur: liveLen(name)} : {dur: 3.5})};
   const d = VDUR[name] || 10;
   return {...common, kind: 'clip', src: name, in: 0, out: r1(Math.min(d, 15))};
@@ -805,16 +905,6 @@ function renderTimeline() {
       <div class="lbl">${esc(it.src.replace(/\.[^.]+$/, ''))} · ${it._dur.toFixed(1)}s</div>${trans ? `<div class="tx">${trans}</div>` : ''}
       <div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div>
       <div class="fh l" data-fade="in" title="Drag right to fade in from black" style="left:${Math.max(0, (it.fade_in || 0) * pps - 6)}px"></div><div class="fh r" data-fade="out" title="Drag left to fade out to black" style="right:${Math.max(0, (it.fade_out || 0) * pps - 6)}px"></div></div>`;
-    (it.overlays || []).forEach((ov, k) => {
-      const ss = sel && sel.type === 'over' && sel.id === it.id && sel.k === k;
-      o += `<div class="blk over${ss ? ' sel' : ''}${glow.has(it.id) ? ' glow' : ''}" data-id="${it.id}" data-k="${k}" data-role="over" style="left:${(it._start + ov.start) * pps}px;width:${Math.max(6, ov.len * pps)}px;background-image:url('${thumbURL(ov.src)}')">
-        <div class="lbl">${esc(ov.src)}</div><div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div></div>`;
-    });
-    (it.texts || []).forEach((tx, k) => {
-      const ss = sel && sel.type === 'text' && sel.id === it.id && sel.k === k;
-      w += `<div class="blk word${ss ? ' sel' : ''}${glow.has(it.id) ? ' glow' : ''}" data-id="${it.id}" data-k="${k}" data-role="text" style="left:${(it._start + tx.start) * pps}px;width:${Math.max(6, tx.len * pps)}px">
-        <div class="lbl">${esc(tx.a)}${tx.b ? ' · ' + esc(tx.b) : ''}</div><div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div></div>`;
-    });
     if (it.kind === 'clip') snd += `<canvas class="wave" style="left:${L}px;width:${W - 1}px;height:30px" data-src="${esc(it.src)}" data-a="${it.in}" data-b="${it.out}" data-g="${Math.min(1.6, it.volume ?? 1)}"></canvas>`;
     const lvl = musicLevel(it);
     if (i === 0) songSpans().forEach(sp => {
@@ -827,7 +917,19 @@ function renderTimeline() {
   });
   let mu2 = '';
   if (MC()) { mu = ''; MC().forEach(c => { if (c.row) mu2 += pieceHTML(c); else mu += pieceHTML(c); }); }
-  $('#rowMain').innerHTML = m; $('#rowOver').innerHTML = o; $('#rowText').innerHTML = w; $('#rowMusic').innerHTML = mu; $('#rowMusic2').innerHTML = mu2; $('#rowSound').innerHTML = snd;
+  // words and pictures on top, each on its own row (Words, Words 2..., Over, Over 2...)
+  renderRows();
+  const byRow = {};
+  PCS().forEach(p => {
+    const ss = sel && sel.pid === p.id, g = glow.has(p.id) ? ' glow' : '', st = `left:${p._start * pps}px;width:${Math.max(6, p.len * pps)}px`;
+    const ends = '<div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div>';
+    byRow[p.row] = (byRow[p.row] || '') + (isWords(p)
+      ? `<div class="blk word${ss ? ' sel' : ''}${g}" data-pid="${p.id}" data-id="${p.at}" data-role="text" style="${st}"><div class="lbl">${esc((p.set || {}).a)}${(p.set || {}).b ? ' · ' + esc(p.set.b) : ''}</div>${ends}</div>`
+      : `<div class="blk over${ss ? ' sel' : ''}${g}" data-pid="${p.id}" data-id="${p.at}" data-role="over" style="${st};background-image:url('${thumbURL(p.src)}')"><div class="lbl">${esc(p.src)}</div>${ends}</div>`);
+  });
+  document.querySelectorAll('#tlInner .row[data-row]').forEach(r => { if (r.dataset.row !== 'main') r.innerHTML = byRow[r.dataset.row] || ''; });
+  document.querySelectorAll('#rowLabels .rowDel').forEach(b => { b.hidden = !!byRow[b.dataset.delrow]; });
+  $('#rowMain').innerHTML = m; $('#rowMusic').innerHTML = mu; $('#rowMusic2').innerHTML = mu2; $('#rowSound').innerHTML = snd;
   drawWaves(); drawMusicWaves(); drawBeats(); placePlayhead();
 }
 // How loud the music is during one piece. The finished video uses this same rule.
@@ -862,18 +964,99 @@ function scrubStart(e) {
   const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 }
+/* Extra rows (2.0): Words 2, Over 2... sit above their first row, the higher numbers higher up.
+   The + on the Words and Over labels adds one; an empty extra row shows an ✕ to take it away. */
+function renderRows() {
+  const want = xrows().slice().sort().join();
+  if (renderRows.last === want) return; renderRows.last = want;
+  document.querySelectorAll('.xrow').forEach(e => e.remove());
+  for (const kind of ['words', 'over']) {
+    let top = $(kind === 'words' ? '#rowText' : '#rowOver'), lab = document.querySelector(`#rowLabels [data-rl="${kind}"]`);
+    rowsOf(kind).slice(1).forEach(r => {
+      const d = document.createElement('div'); d.className = 'row xrow'; d.dataset.row = r; top.before(d); top = d; wireRow(d);
+      const l = document.createElement('div'); l.className = 'rl xrow'; l.dataset.rl = r;
+      l.innerHTML = `<i class="dotc" style="background:var(--${kind})"></i>${rowName(r)}<button class="rowDel" data-delrow="${r}" title="Take away this empty row">✕</button>`;
+      lab.before(l); lab = l;
+    });
+  }
+}
+$('#rowLabels').addEventListener('click', e => {
+  const a = e.target.closest('[data-addrow]'), d = e.target.closest('[data-delrow]');
+  if (a) { const kind = a.dataset.addrow; commit(() => { xrows().push(kind + (Math.max(...rowsOf(kind).map(rowNum)) + 1)); }); status(`Added ${rowName(rowsOf(kind).slice(-1)[0])}. Drag words or pictures up onto it.`); }
+  if (d) {
+    const r = d.dataset.delrow; if (PCS().some(p => p.row === r)) return status('Move what\'s on this row first');
+    commit(() => {  // the rows above it move down one, so there's never a gap
+      const kind = rowKind(r), n = rowNum(r);
+      P.rows = xrows().filter(x => x !== r).map(x => rowKind(x) === kind && rowNum(x) > n ? kind + (rowNum(x) - 1) : x);
+      PCS().forEach(p => { if (rowKind(p.row) === kind && rowNum(p.row) > n) p.row = rowNum(p.row) - 1 > 1 ? kind + (rowNum(p.row) - 1) : kind; });
+    });
+  }
+});
+// The row of this kind under the pointer (words pieces stay on Words rows, pictures on Over rows)
+function rowUnder(ev, kind) {
+  for (const r of document.querySelectorAll('#tlInner .row[data-row]')) {
+    if (rowKind(r.dataset.row) !== kind) continue;
+    const b = r.getBoundingClientRect(); if (ev.clientY >= b.top && ev.clientY < b.bottom) return r.dataset.row;
+  }
+  return null;
+}
+// Drag a words or Over piece: move it (any row of its kind), or trim it by its ends. It snaps to clip ends, other
+// pieces, the red line and (with Snap to beat) the beats. Words can run across as many clips as you like.
+function dragTop(e, b) {
+  const p = pieceById(b.dataset.pid); if (!p) return;
+  const role = isWords(p) ? 'text' : 'over', edge = e.target.dataset.edge, kind = rowKind(p.row);
+  sel = {type: role, pid: p.id, id: p.at}; renderInspectorSoon();
+  const x0 = e.clientX, y0 = e.clientY, orig = JSON.parse(JSON.stringify(p)); orig._start = p._start;
+  let started = false; dragging = true;
+  const mk = $('#dropMark');
+  const move = ev => {
+    const dx = ev.clientX - x0;
+    if (!started && Math.abs(dx) < 4 && Math.abs(ev.clientY - y0) < 6) return;
+    if (!started) { started = true; pushUndo(); if (!edge) b.classList.add('dragging'); }
+    const dt = dx / pps, pts = snapPoints(p);
+    if (role === 'over' && !edge && rowZone(ev) === 'main') {  // an Over piece dragged down onto Main
+      const idx = dropIndex(tlX(ev)), r = $('#rowMain');
+      mk.style.display = 'block'; mk.style.top = r.offsetTop + 'px'; mk.style.height = r.offsetHeight + 'px';
+      mk.style.left = (idx < P.items.length ? P.items[idx]._start : total) * pps - 1 + 'px'; return;
+    }
+    mk.style.display = 'none';
+    if (edge === 'r') p.len = r2(clamp(snapTo(orig._start + orig.len + dt, pts) - orig._start, 0.3, 600));
+    else if (edge === 'l') {
+      const end = orig._start + orig.len, s2 = Math.max(0, snapTo(orig._start + dt, pts)), nl = clamp(end - s2, 0.3, 600);
+      p._start = end - nl; p.len = r2(nl);
+      if (p.what === 'video') p.in = r2(Math.max(0, (orig.in || 0) + p._start - orig._start));  // trimming a video's start skips into it
+    } else {
+      const s1 = orig._start + dt, e1 = s1 + orig.len, ss = snapTo(s1, pts), ee = snapTo(e1, pts);
+      p._start = Math.max(0, ss !== s1 && (ee === e1 || Math.abs(ss - s1) <= Math.abs(ee - e1)) ? ss : ee !== e1 ? ee - orig.len : s1);
+      const r = rowUnder(ev, kind); if (r) p.row = r;
+    }
+    anchorP(p); layout(); renderTimeline();
+    seek(edge === 'r' ? p._start + p.len - 0.05 : p._start + 0.05, true);
+  };
+  const up = ev => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    dragging = false; mk.style.display = 'none'; showSnap(null);
+    if (!started) { seek(p._start + 0.05, true); renderTimeline(); return; }
+    if (role === 'over' && !edge && rowZone(ev) === 'main') { overToMain(p, dropIndex(tlX(ev))); refresh(); return; }
+    // landed on top of another piece on that row: it goes up to the next free row (a new one if needed)
+    if (!fits(p.row, p._start, p._start + p.len, p)) { const was = p.row; p.row = freeRow(kind, p._start, p._start + p.len, p, p.row); if (p.row !== was) status(`That spot was taken, so it went on ${rowName(p.row)}`); }
+    sel = {type: role, pid: p.id, id: p.at};
+    refresh();
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}
 let lastClick = {id: null, t: 0};
 $('#timeline').addEventListener('pointerdown', e => {
   const mb = e.target.closest('.mblk'); if (mb && MC()) return dragPiece(e, mb);
   const b = e.target.closest('.blk');
   if (!b) return scrubStart(e);
-  const role = b.dataset.role, it = findItem(b.dataset.id), k = +b.dataset.k, edge = e.target.dataset.edge;
+  if (b.dataset.pid) return dragTop(e, b);
+  const role = b.dataset.role, it = findItem(b.dataset.id), edge = e.target.dataset.edge;
   if (e.target.dataset.fade) return dragFade(e, it, e.target.dataset.fade);
-  sel = {type: role, id: it.id, k: role === 'item' ? undefined : k};
+  sel = {type: role, id: it.id};
   renderInspectorSoon();
   const x0 = e.clientX; let started = false, undoPushed = false; dragging = true;
-  const orig = JSON.parse(JSON.stringify(role === 'item' ? it : role === 'over' ? it.overlays[k] : it.texts[k]));
-  const origAbs = role === 'item' ? 0 : it._start + orig.start;
+  const orig = JSON.parse(JSON.stringify(it));
   const mk = $('#dropMark');
   const move = ev => {
     const dx = ev.clientX - x0;
@@ -887,12 +1070,7 @@ $('#timeline').addEventListener('pointerdown', e => {
       const r = $('#rowOver'); mk.style.display = 'block'; mk.style.top = r.offsetTop + 'px'; mk.style.height = r.offsetHeight + 'px';
       mk.style.left = Math.max(0, it._start + dt) * pps + 'px'; return;
     }
-    if (role === 'over' && zone === 'main') {
-      const idx = dropIndex(tlX(ev)), r = $('#rowMain');
-      mk.style.display = 'block'; mk.style.top = r.offsetTop + 'px'; mk.style.height = r.offsetHeight + 'px';
-      mk.style.left = (idx < P.items.length ? P.items[idx]._start : total) * pps - 1 + 'px'; return;
-    }
-    if (role === 'item') {
+    {
       if (edge === 'l') {
         if (it.kind === 'clip') it.in = r1(clamp(orig.in + dt, 0, orig.out - 0.3));
         else it.dur = r1(clamp(orig.dur - dt, 0.5, 60));
@@ -910,19 +1088,6 @@ $('#timeline').addEventListener('pointerdown', e => {
         mk.style.display = 'block'; mk.style.left = (idx < P.items.length ? P.items[idx]._start : total) * pps - 1 + 'px';
         mk.style.height = '74px'; mk.style.top = ($('#rowMain').offsetTop) + 'px';
       }
-    } else {
-      const obj = role === 'over' ? it.overlays[k] : it.texts[k];
-      const pts = snapPoints(role, obj), base = it._start;
-      if (edge === 'r') { let e2 = snapTo(base + orig.start + orig.len + dt, pts); obj.len = r1(clamp(e2 - base - orig.start, 0.5, 120)); }
-      else if (edge === 'l') { const endAbs = base + orig.start + orig.len; let s2 = snapTo(base + orig.start + dt, pts); const nl = clamp(endAbs - s2, 0.5, 120); obj.start = r1(endAbs - nl - base); obj.len = r1(nl); }
-      else {
-        // move: whichever end is close to a neighbor clicks into place
-        const s1 = base + orig.start + dt, e1 = s1 + orig.len;
-        const ss = snapTo(s1, pts), ee = snapTo(e1, pts);
-        const a = ss !== s1 && (ee === e1 || Math.abs(ss - s1) <= Math.abs(ee - e1)) ? ss : ee !== e1 ? ee - orig.len : s1;
-        obj.start = r1(Math.max(-it._start, a - base));
-      }
-      renderTimeline(); seek(it._start + obj.start + (edge === 'r' ? obj.len - 0.05 : 0.05), true);
     }
   };
   const up = ev => {
@@ -933,15 +1098,13 @@ $('#timeline').addEventListener('pointerdown', e => {
       lastClick = {id: null, t: 0}; renderTimeline(); return openSource(it.src, it);
     }
     if (!started && role === 'item') lastClick = {id: it.id, t: performance.now()};
-    if (!started) { if (role === 'item') seek(it._start + 0.01, true); else seek(it._start + (role === 'over' ? it.overlays[k] : it.texts[k]).start + 0.05, true); renderTimeline(); return; }
+    if (!started) { seek(it._start + 0.01, true); renderTimeline(); return; }
     const zone = edge ? null : rowZone(ev);
     if (role === 'item' && zone === 'over') { mainToOver(it, it._start + (ev.clientX - x0) / pps); refresh(); return; }
-    if (role === 'over' && zone === 'main') { overToMain(it, k, orig, dropIndex(tlX(ev))); refresh(); return; }
     if (role === 'item' && !edge) {
       const idx = dropIndex(tlX(ev)); const from = P.items.indexOf(it);
       P.items.splice(from, 1); P.items.splice(idx > from ? idx - 1 : idx, 0, it);
     }
-    if (role !== 'item' && !edge) reparent(it, role, k);
     refresh();
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
@@ -949,12 +1112,10 @@ $('#timeline').addEventListener('pointerdown', e => {
 // Snapping: edges of other photos/words, clip edges and the red line pull things into place.
 // Within about 12 pixels the edge holds still; keep dragging and it lets go.
 let snapLine = null;
-function snapPoints(role, self) {
+function snapPoints(self) {
   const pts = [playhead, 0, total, ...(snapOn() ? beatTimes() : [])];
-  P.items.forEach(o => {
-    pts.push(o._start, o._start + o._dur);
-    (role === 'over' ? o.overlays || [] : o.texts || []).forEach(x => { if (x !== self) pts.push(o._start + x.start, o._start + x.start + x.len); });
-  });
+  P.items.forEach(o => pts.push(o._start, o._start + o._dur));
+  PCS().forEach(q => { if (q !== self) pts.push(q._start, q._start + q.len); });
   return pts;
 }
 /* ---------- Beat (2.0): the ♪ button. The song listener (edits/listen.py) already found every beat; this shows them.
@@ -1033,7 +1194,7 @@ function dropIndex(x) {
 }
 // Which row the pointer is on while dragging: 'main', 'over' or null
 function rowZone(ev) {
-  const m = $('#rowMain').getBoundingClientRect(), o = $('#rowOver').getBoundingClientRect();
+  const m = $('#rowMain').getBoundingClientRect(), o = document.querySelector(`#tlInner .row[data-row="${rowsOf('over').slice(-1)[0]}"]`).getBoundingClientRect();
   if (ev.clientY >= m.top - 2 && ev.clientY <= m.bottom + 8) return 'main';
   if (ev.clientY >= o.top - 8 && ev.clientY < m.top - 2) return 'over';
   return null;
@@ -1049,36 +1210,28 @@ function mainToOver(it, t) {
   if (to) rel = t - to._start;
   else { to = P.items[i - 1] || P.items[i + 1]; rel = to === P.items[i - 1] ? Math.max(0, to._dur - len) : 0; }
   const ov = it.kind === 'clip'
-    ? {src: it.src, in: it.in, len, motion: it.motion || {start: {x: 0, y: 0, w: 1}, end: {x: 0, y: 0, w: 1}}}
-    : {src: it.src, len, motion: it.motion || MOVES.in(), ...(it.live ? {live: true} : {})};
-  ov.start = r1(rel);
+    ? {what: 'video', src: it.src, in: it.in, len, motion: it.motion || {start: {x: 0, y: 0, w: 1}, end: {x: 0, y: 0, w: 1}}}
+    : {what: 'photo', src: it.src, len, motion: it.motion || MOVES.in(), ...(it.live ? {live: true} : {})};
+  ['color', 'fit', 'focus'].forEach(f => { if (it[f]) ov[f] = it[f]; });
   // words and Over pieces riding on it come along to the new home
-  (it.texts || []).forEach(x => (to.texts = to.texts || []).push({...x, start: r1(rel + x.start)}));
-  (it.overlays || []).forEach(x => to.overlays.push({...x, start: r1(rel + x.start)}));
+  PCS().forEach(p => { if (p.at === it.id) { p.at = to.id; p.off = r2(rel + (+p.off || 0)); } });
   P.items.splice(i, 1);
-  (to.overlays = to.overlays || []).push(ov);
-  sel = {type: 'over', id: to.id, k: to.overlays.length - 1};
-  status('Moved up to the Over row. The clips after it slid over to close the gap.');
+  layout();
+  const p = newPieceOn(to, rel, ov, 'over');
+  sel = {type: 'over', pid: p.id, id: to.id};
+  status(`Moved up to ${rowName(p.row)}. The clips after it slid over to close the gap.`);
 }
 // An Over piece dragged down becomes its own piece on Main, dropped between clips.
-function overToMain(it, k, orig, idx) {
-  const ov = it.overlays[k], n = makeItem(ov.src);
-  if (n.kind === 'clip') { n.in = r1(orig.in || 0); n.out = r1(n.in + orig.len); }
-  else { n.dur = r1(orig.len); if (orig.live) n.live = true; else delete n.live; }
-  if (orig.motion) n.motion = orig.motion;
-  it.overlays.splice(k, 1);
+function overToMain(p, idx) {
+  const n = makeItem(p.src);
+  if (n.kind === 'clip') { n.in = r1(p.in || 0); n.out = r1(n.in + p.len); }
+  else { n.dur = r1(p.len); if (p.live) n.live = true; else delete n.live; }
+  if (p.motion) n.motion = p.motion;
+  ['color', 'fit', 'focus'].forEach(f => { if (p[f]) n[f] = p[f]; });
+  delPiece(p);
   P.items.splice(idx, 0, n);
   sel = {type: 'item', id: n.id};
   status('Moved down to Main. The clips after it slid over to make room.');
-}
-// an overlay or words moved past its clip now belongs to the clip it starts on
-function reparent(it, role, k) {
-  const list = role === 'over' ? 'overlays' : 'texts';
-  const obj = it[list][k]; const abs = it._start + obj.start;
-  const to = itemAt(Math.max(0, abs)) || P.items[0];
-  if (to === it) return;
-  it[list].splice(k, 1); obj.start = r1(abs - to._start); (to[list] = to[list] || []).push(obj);
-  sel = {type: role, id: to.id, k: to[list].length - 1};
 }
 
 // drag from the library
@@ -1135,32 +1288,34 @@ libPanel.addEventListener('dragover', e => { if ([...e.dataTransfer.types].inclu
 libPanel.addEventListener('dragleave', e => { if (!libPanel.contains(e.relatedTarget)) libPanel.classList.remove('dropfiles'); });
 libPanel.addEventListener('drop', e => { if (e.dataTransfer.files.length) { e.preventDefault(); libPanel.classList.remove('dropfiles'); addOwnFiles(e.dataTransfer.files); } });
 $('#fileIn').onchange = e => { addOwnFiles(e.target.files); e.target.value = ''; };
-for (const rowId of ['#rowMain', '#rowOver', '#rowText']) {
-  const row = $(rowId);
+// Things dragged from the shelf onto a row: Main, Over (2, 3...) or Words (2, 3...). Extra rows get this too (renderRows).
+function wireRow(row) {
+  const rn = row.dataset.row, main = rn === 'main';
   row.addEventListener('dragover', e => {
     e.preventDefault(); row.classList.add('dropok');
     const mk = $('#dropMark');
     mk.style.display = 'block'; mk.style.top = row.offsetTop + 'px'; mk.style.height = row.offsetHeight + 'px';
-    mk.style.left = (rowId === '#rowMain' && !dragFx ? ((i => i < P.items.length ? P.items[i]._start : total)(dropIndex(tlX(e)))) * pps : tlX(e)) + 'px';
+    mk.style.left = (main && !dragFx ? ((i => i < P.items.length ? P.items[i]._start : total)(dropIndex(tlX(e)))) * pps : tlX(e)) + 'px';
   });
   row.addEventListener('dragleave', () => { row.classList.remove('dropok'); $('#dropMark').style.display = 'none'; });
   row.addEventListener('drop', e => {
     e.preventDefault(); row.classList.remove('dropok'); $('#dropMark').style.display = 'none';
     const name = e.dataTransfer.getData('text/plain'); if (!name) return;
-    if (name.startsWith('fx:')) return dropEffect(name.slice(3), tlX(e) / pps, rowId.slice(4).toLowerCase());
+    if (name.startsWith('fx:')) return dropEffect(name.slice(3), tlX(e) / pps, rn);
     if (name.startsWith('song:')) { status('Drop songs on the Music row'); return; }
-    if (rowId === '#rowText') { status('Drop photos and videos on the Main or Over row'); return; }
-    if (rowId === '#rowMain') {
+    if (rowKind(rn) === 'words') { status('Drop photos and videos on the Main or Over row'); return; }
+    if (main) {
       const idx = dropIndex(tlX(e));
       commit(() => { const it = makeItem(name); P.items.splice(idx, 0, it); sel = {type: 'item', id: it.id}; });
     } else {
       const t = clamp(tlX(e) / pps, 0, total); const it = itemAt(t); if (!it) return;
       // a video on the Over row plays with no sound while the clip's talking keeps going (2026-12-03)
-      const add = isPhoto(name) ? {motion: MOVES.in(), ...(liveFits(name) ? {live: true, len: liveLen(name)} : {len: 4})} : {in: 0, len: 3, motion: {start: {x: 0, y: 0, w: 1}, end: {x: 0, y: 0, w: 1}}};
-      commit(() => { (it.overlays = it.overlays || []).push({src: name, start: r1(t - it._start), ...add}); sel = {type: 'over', id: it.id, k: it.overlays.length - 1}; });
+      const add = isPhoto(name) ? {what: 'photo', motion: MOVES.in(), ...(liveFits(name) ? {live: true, len: liveLen(name)} : {len: 4})} : {what: 'video', in: 0, len: 3, motion: {start: {x: 0, y: 0, w: 1}, end: {x: 0, y: 0, w: 1}}};
+      commit(() => { const p = newPieceOn(it, t - it._start, {src: name, ...add}, rn); sel = {type: 'over', pid: p.id, id: it.id}; });
     }
   });
 }
+['#rowMain', '#rowOver', '#rowText'].forEach(q => wireRow($(q)));
 $('#libGrid').addEventListener('dblclick', e => {
   const l = e.target.closest('.lib'); if (!l) return;
   if (!isPhoto(l.dataset.name)) return openSource(l.dataset.name, null);
@@ -1168,6 +1323,46 @@ $('#libGrid').addEventListener('dblclick', e => {
   commit(() => { const it = makeItem(l.dataset.name); P.items.splice(idx, 0, it); sel = {type: 'item', id: it.id}; });
   seek(findItem(sel.id)._start + 0.01); keepPlayheadVisible();
 });
+
+/* ---------- Words can be dragged around on the picture (2.0) ----------
+   Where they go is saved as the piece's "pos": where its middle goes, as parts of the frame (0.5, 0.5 is its usual spot).
+   The finished video moves the words the same way (edits/render.py shift). Dragging back near the usual spot snaps to it. */
+function wordsAt(x, y) {
+  const els = [...$('#layerText').querySelectorAll('[data-pid]')].sort((a, b) => (+b.style.zIndex || 0) - (+a.style.zIndex || 0));
+  for (const el of els) {
+    if (!pieceById(el.dataset.pid) || +getComputedStyle(el).opacity < 0.05) continue;
+    for (const n of el.querySelectorAll('*')) {
+      if (n.matches('.shade,.tshade') || !(n.matches('.bar') || [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()))) continue;
+      const r = n.getBoundingClientRect();
+      if (r.width && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return el.dataset.pid;
+    }
+  }
+  return null;
+}
+$('#stage').addEventListener('pointermove', e => { if (!dragging) $('#stage').classList.toggle('wordsDrag', !!wordsAt(e.clientX, e.clientY)); });
+$('#stage').addEventListener('pointerdown', e => {
+  if (SAMPLE || e.button || (P && pointing())) return;
+  const p = pieceById(wordsAt(e.clientX, e.clientY)); if (!p) return;
+  e.preventDefault(); e.stopPropagation();
+  if (playing) togglePlay(false);
+  sel = {type: 'text', pid: p.id, id: p.at}; renderTimeline(); renderInspector();
+  const r = $('#stage').getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, o = {...(p.pos || {x: 0.5, y: 0.5})};
+  let started = false; dragging = true;
+  const move = ev => {
+    if (!started && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 4) return;
+    if (!started) { started = true; pushUndo(); }
+    let x = clamp(o.x + (ev.clientX - x0) / r.width, 0, 1), y = clamp(o.y + (ev.clientY - y0) / r.height, 0, 1);
+    if (Math.abs(x - 0.5) < 0.015) x = 0.5; if (Math.abs(y - 0.5) < 0.015) y = 0.5;
+    if (x === 0.5 && y === 0.5) delete p.pos; else p.pos = {x: r4(x), y: r4(y)};
+    status(p.pos ? 'Moving the words' : 'Words back in their usual spot');
+    renderFrame();
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); dragging = false;
+    if (started) { refresh(); status(p.pos ? 'Moved the words. Undo puts them back.' : 'Words back in their usual spot'); }
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}, true);
 
 /* ---------- preview player ---------- */
 const stage = $('#stage'), layerMain = $('#layerMain'), layerOver = $('#layerOver'), layerText = $('#layerText');
@@ -1338,6 +1533,8 @@ function runVideo(v, want) {
 // (videoWait and waitedFor are declared at the top)
 function renderFrame() {
   if (!P) return;
+  if (SAMPLE && (playhead >= SAMPLE.end - 0.02 || !playing) && SAMPLE.started) return endSample();
+  if (SAMPLE && playing) SAMPLE.started = true;
   activeIt = null;
   const W = stage.clientWidth; layerText.style.transform = `scale(${W / applyShape()})`;
   const t = playhead, i0 = P.items.indexOf(itemAt(t)), it = P.items[i0];
@@ -1406,32 +1603,38 @@ function renderFrame() {
   $('#white').style.opacity = clamp(white, 0, 1);
   // photos over clips
   const liveOver = new Set();
-  P.items.forEach(item => (item.overlays || []).forEach((ov, k) => {
-    const a = item._start + ov.start;
+  PCS().forEach(ov => {
+    if (isWords(ov) || !ov.src) return;
+    const a = ov._start;
     if (t < a - 2 || t >= a + ov.len) return;
-    const key = item.id + ':' + k + ':' + ov.src + (hasLive(ov) ? ':live' : ''); liveOver.add(key);
+    const key = ov.id + ':' + ov.src + (hasLive(ov) ? ':live' : ''); liveOver.add(key);
     let el = overEls.get(key);
     if (!el) { el = mediaEl(ov.src, hasLive(ov)); overEls.set(key, el); layerOver.appendChild(el); }
+    el.style.zIndex = rowNum(ov.row);  // Over 2 sits on top of Over
     // load it 2 s early, hidden and cued, so back-to-back pieces join with no flash of the clip underneath
     if (t < a) { el.style.display = 'none'; if (el._v) { if (!el._v.paused) el._v.pause(); const cue = isPhoto(ov.src) ? 0 : (ov.in || 0); if (Math.abs(el._v.currentTime - cue) > 0.05) el._v.currentTime = cue; } return; }
     el.style.display = 'block'; applyMotion(el._c, ov.motion || MOVES.in(), (t - a) / ov.len); frameFit(el._c, ov, isPhoto(ov.src) ? ASPECT[ov.src] : 0); applyColor(el, ov.color);
     if (el._v) { if (isPhoto(ov.src)) syncLive(el._v, t - a, ov.len, LIVE[ov.src].dur); else syncLive(el._v, (ov.in || 0) + t - a, ov.len, 1e9); }
-  }));
+  });
   overEls.forEach((el, key) => { if (!liveOver.has(key)) { el.style.display = 'none'; if (el._v && !el._v.paused) el._v.pause(); } });
   // words (animated Final Cut titles are kept between frames and posed; the rest are redrawn)
-  let html = ''; const liveAnim = new Set();
-  P.items.forEach(item => (item.texts || []).forEach(tx => {
-    const a = item._start + tx.start;
-    if (t < a || t >= a + tx.len) return;
+  // Words 2 draws over Words. Words dragged on the preview keep their spot ("pos": where the middle goes, as parts of the frame).
+  let html = ''; const liveAnim = new Set(), FW = applyShape(), FH = FW / frameAR();
+  const words = PCS().filter(p => isWords(p) && t >= p._start && t < p._start + p.len).sort((x, y) => rowNum(x.row) - rowNum(y.row));
+  const sw = SAMPLE && SAMPLE.words;
+  [...(sw && t >= sw._start && t < sw._start + sw.len ? [sw] : []), ...words].forEach(p => {
+    const tx = txOf(p), a = p._start, pos = p.pos || {x: 0.5, y: 0.5};
+    const mv = pos.x !== 0.5 || pos.y !== 0.5 ? `translate(${r1((pos.x - 0.5) * FW)}px,${r1((pos.y - 0.5) * FH)}px)` : '';
     if (isAnim(tx)) {
-      const key = [tx.type, tx.a, tx.b, tx.c, tx.len, a].join('|'); liveAnim.add(key);
+      const key = [p.id, tx.type, tx.a, tx.b, tx.c, tx.len, a].join('|'); liveAnim.add(key);
       let A = animEls.get(key);
-      if (!A) { const el = document.createElement('div'); layerText.appendChild(el); A = {el, pose: buildTitle(el, tx)}; animEls.set(key, A); }
+      if (!A) { const el = document.createElement('div'); el.className = 'tw'; layerText.appendChild(el); A = {el, pose: buildTitle(el, tx)}; animEls.set(key, A); }
+      A.el.dataset.pid = p.id; A.el.style.zIndex = rowNum(p.row); A.el.style.transform = mv;
       A.pose(t - a); return;
     }
     const op = clamp(Math.min((t - a) / 0.4, (a + tx.len - t) / 0.4), 0, 1);
-    html += `<div class="t" style="opacity:${op}">${textHTML(tx)}</div>`;
-  }));
+    html += `<div class="t" data-pid="${p.id}" style="opacity:${op};z-index:${rowNum(p.row)}${mv ? ';transform:' + mv : ''}">${textHTML(tx)}</div>`;
+  });
   animEls.forEach((A, key) => { if (!liveAnim.has(key)) { A.el.remove(); animEls.delete(key); } });
   if (textPlain.innerHTML !== html) textPlain.innerHTML = html;
   // music: the song for this part of the timeline
@@ -1533,6 +1736,7 @@ let inspTimer = null;
 function renderInspectorSoon() { clearTimeout(inspTimer); inspTimer = setTimeout(renderInspector, 0); }
 function renderInspector() {
   const el = $('#inspector');
+  if (sel && sel.pid) { const p = pieceById(sel.pid); if (p) sel.id = p.at; else sel = {type: 'item', id: sel.id}; }
   const it = sel && findItem(sel.id);
   if (!it) { sel = null; return renderProjectPanel(el); }
   if (sel.type === 'mclip') return renderPiecePanel(el);
@@ -1560,28 +1764,30 @@ function renderInspector() {
   h += sect('fades', 'Fades and transitions' + (fadeOn ? '<span class="dot"></span>' : ''), fd, {tipText: 'Fades go to and from black. You can also drag the small white tabs at the top corners of a clip on the timeline.'});
   h += colorGroup(it.color, 'item');
   let w = '';
-  (it.texts || []).forEach((tx, k) => {
-    const s = sel.type === 'text' && sel.k === k;
+  const mine = PCS().filter(p => isWords(p) && p.at === it.id).sort((x, y) => x.off - y.off);
+  mine.forEach(p => {
+    const s = sel.pid === p.id, k = p.id, tx = {...txOf(p), start: p.off};
     w += `<div class="card${s ? ' sel' : ''}" data-tk="${k}">
       <div class="row2"><select data-t="type">${[['caption', 'Caption'], ['banner', 'Section banner'], ['title', 'Title card'], ['next', 'Up next card'], ...Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => [v, '✨ ' + st.label])].map(([v, l]) => `<option value="${v}"${tx.type === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button class="trash" data-del-text="${k}" title="Delete these words">${TRASH}</button></div>
       ${isAnim(tx) ? TITLE_STYLES[tx.type].fields.map((f, n) => `<div class="row2"><input type="text" data-t="${'abc'[n]}" value="${esc(tx['abc'[n]])}" placeholder="${esc(f)}"></div>`).join('') : `
       <div class="row2"><input type="text" data-t="a" value="${esc(tx.a)}" placeholder="${tx.type === 'title' ? 'Small yellow line' : 'Main words'}"></div>
       <div class="row2"><input type="text" data-t="b" value="${esc(tx.b)}" placeholder="${tx.type === 'caption' ? 'Second line (yellow, optional)' : tx.type === 'title' ? 'BIG WORD' : 'Small line (optional)'}"></div>
       ${tx.type === 'title' ? `<div class="row2"><input type="text" data-t="c" value="${esc(tx.c)}" placeholder="Bottom line"></div>` : ''}`}
-      <div class="row2">Shows at <input type="number" step="0.1" data-t="start" value="${tx.start}"> for <input type="number" step="0.1" min="0.5" data-t="len" value="${tx.len}"> s</div></div>`;
+      <div class="row2">Shows at <input type="number" step="0.1" data-t="start" value="${tx.start}"> for <input type="number" step="0.1" min="0.5" data-t="len" value="${tx.len}"> s</div>
+      <div class="row2 note">${rowName(p.row)}${p.pos ? ` · moved on the picture <button class="link" data-unpos="${k}">put it back</button>` : ' · drag it on the picture to move it'}</div>${byClaude(p)}</div>`;
   });
   w += `<div class="row2"><select class="mini" data-add-any><option value="">+ Add words…</option><option value="caption">Caption</option><option value="banner">Section banner</option><option value="title">Title card</option><option value="next">Up next card</option>${Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => `<option value="anim:${v}">✨ ${esc(st.label)}</option>`).join('')}</select></div>`;
-  const nT = (it.texts || []).length;
+  const nT = mine.length;
   h += sect('words', 'Words on screen', w, {open: sel.type === 'text' || (SECT.words ?? false), extra: nT || '', tipText: 'Captions, banners and titles that show over this piece. New words start at the red line.'});
   el.innerHTML = h + byClaude(it);
   if (sel.type !== 'item') el.querySelector(`.card.sel`)?.scrollIntoView({block: 'nearest'});
 }
 function renderOverPanel(el, it) {
-  const k = sel.k, ov = it.overlays && it.overlays[k];
+  const ov = pieceById(sel.pid), k = ov && ov.id;
   if (!ov) { sel = {type: 'item', id: it.id}; return renderInspector(); }
   let h = head(ov.src.replace(/\.[^.]+$/, ''), 'This covers part of the clip under it while that clip\'s sound keeps going. Double-click it on the timeline to zoom and move the picture.', '⧉', 'over') +
-    `<div class="sub">On top of ${esc(it.src.replace(/\.[^.]+$/, ''))}</div><div class="card plain" data-ok="${k}">` +
-    field('Shows at', `<input type="number" step="0.1" data-o="start" value="${ov.start}"> s`) +
+    `<div class="sub">${rowName(ov.row)} · on top of ${esc(it.src.replace(/\.[^.]+$/, ''))}</div><div class="card plain" data-ok="${k}">` +
+    field('Shows at', `<input type="number" step="0.1" data-o="start" value="${ov.off}"> s`) +
     field('For', `<input type="number" step="0.1" min="0.5" data-o="len" value="${ov.len}"> s`) +
     (isPhoto(ov.src) ? '' : field('Starts in video', `<input type="number" step="0.1" min="0" data-o="in" value="${ov.in || 0}"> s`)) +
     (LIVE[ov.src] ? field('Live Photo clip', `<input type="checkbox" data-olive${ov.live ? ' checked' : ''}>`) : '') +
@@ -1623,18 +1829,21 @@ function dragFade(e, it, which) {
   const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); dragging = false; sel = {type: 'item', id: it.id}; refresh(); };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 }
-// New words on a piece at time t: v is caption, banner, title, next, or anim:<style from titles.js>
-function addWords(it, v, t) {
-  if (!v.startsWith('anim:')) {
-    const type = v, st = r1(clamp(t - it._start, 0, Math.max(0, it._dur - 1)));
-    const defs = {caption: ['New caption', ''], banner: ['NEW SECTION', ''], title: ['SMALL TAG', 'BIG TITLE', 'A LINE UNDER IT'], next: ['NEXT PLACE', 'PART 2']}[type];
-    commit(() => { it.texts = it.texts || []; it.texts.push({type, a: defs[0], b: defs[1], ...(type === 'title' ? {c: defs[2]} : {}), start: st, len: type === 'banner' ? 4 : 3.5}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
-    return;
-  }
-  const type = v.slice(5), d = TITLE_STYLES[type].defaults, len = Math.min(5, Math.max(2, r1(it._dur)));
-  const st = r1(clamp(t - it._start, 0, Math.max(0, it._dur - len)));
-  commit(() => { it.texts = it.texts || []; it.texts.push({type, a: d[0] || '', b: d[1] || '', c: d[2] || '', start: st, len}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
-  seek(it._start + st + Math.min(2, len / 2), true);
+// New words at time t: v is caption, banner, title, next, or anim:<style from titles.js>.
+// row: the Words row it was dropped on. cover: dropped right on a clip, so the words last as long as that clip.
+const WORD_DEFS = {caption: ['New caption', ''], banner: ['NEW SECTION', ''], title: ['SMALL TAG', 'BIG TITLE', 'A LINE UNDER IT'], next: ['NEXT PLACE', 'PART 2']};
+function wordsFor(it, v) {
+  if (v.startsWith('anim:')) { const type = v.slice(5), d = TITLE_STYLES[type].defaults; return {what: type, set: {a: d[0] || '', b: d[1] || '', c: d[2] || ''}, len: Math.min(5, Math.max(2, r1(it._dur)))}; }
+  const d = WORD_DEFS[v]; return {what: v, set: {a: d[0], b: d[1], ...(v === 'title' ? {c: d[2]} : {})}, len: v === 'banner' ? 4 : 3.5};
+}
+function addWords(it, v, t, row = 'words', cover = false) {
+  const w = wordsFor(it, v), anim = v.startsWith('anim:');
+  let st = r1(clamp(t - it._start, 0, Math.max(0, it._dur - (anim ? w.len : 1))));
+  if (cover) { st = 0; w.len = r1(it._dur); }
+  let p;
+  commit(() => { p = newPieceOn(it, st, w, rowKind(row) === 'words' ? row : 'words'); sel = {type: 'text', pid: p.id, id: it.id}; });
+  if (p.row !== row && rowKind(row) === 'words') status(`That spot was taken, so the words went on ${rowName(p.row)}`);
+  seek(it._start + st + (anim ? Math.min(2, w.len / 2) : 0.05), true);
 }
 function field(label, inner) { return `<div class="field"><label>${label}</label>${inner}</div>`; }
 function renderProjectPanel(el) {
@@ -1806,14 +2015,14 @@ $('#inspector').addEventListener('input', e => {
   }
   if (!it) return;
   if (t.dataset.col) {
-    const obj = sel.type === 'over' ? it.overlays[sel.k] : it;
+    const obj = sel.type === 'over' ? pieceById(sel.pid) : it;
     obj.color = {...(obj.color || {}), [t.dataset.col]: +t.value};
     if (!hasColor(obj.color)) delete obj.color;
     t.nextElementSibling.textContent = Math.round(+t.value * 100);
     renderFrame(); changed(); return;
   }
   if (t.dataset.live !== undefined) { if (t.checked) { it.live = true; it.dur = liveLen(it.src); } else delete it.live; refresh(); return; }
-  if (t.dataset.olive !== undefined) { const ov = it.overlays[+t.closest('.card').dataset.ok]; if (t.checked) { ov.live = true; ov.len = liveLen(ov.src); } else delete ov.live; refresh(); return; }
+  if (t.dataset.olive !== undefined) { const ov = pieceById(t.closest('.card').dataset.ok); if (t.checked) { ov.live = true; ov.len = liveLen(ov.src); } else delete ov.live; refresh(); return; }
   if (t.dataset.f) {
     const f = t.dataset.f; let v = t.type === 'number' || t.type === 'range' ? +t.value : t.value;
     if (f === 'in') v = clamp(v, 0, it.out - 0.3);
@@ -1828,26 +2037,24 @@ $('#inspector').addEventListener('input', e => {
     const v = t.value; t.value = '';
     addWords(it, v, playhead); return;
   }
-  if (t.dataset.addAnim !== undefined && it && t.value) {
-    const type = t.value, d = TITLE_STYLES[type].defaults, len = Math.min(5, Math.max(2, r1(it._dur)));
-    const st = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - len)));
-    commit(() => { it.texts = it.texts || []; it.texts.push({type, a: d[0] || '', b: d[1] || '', c: d[2] || '', start: st, len}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
-    seek(it._start + st + Math.min(2, len / 2), true); return;
-  }
+  if (t.dataset.addAnim !== undefined && it && t.value) { const v = t.value; t.value = ''; addWords(it, 'anim:' + v, playhead); return; }
   const card = t.closest('.card');
   if (t.dataset.t) {
-    const tx = it.texts[+card.dataset.tk]; tx[t.dataset.t] = t.type === 'number' ? +t.value : t.value;
-    sel = {type: 'text', id: it.id, k: +card.dataset.tk};
-    if (t.dataset.t === 'type') {
-      if (tx.type === 'title' && tx.c === undefined) tx.c = '';
-      if (isAnim(tx)) { const d = TITLE_STYLES[tx.type].defaults; ['a', 'b', 'c'].forEach((f, n) => { if (n < d.length && !tx[f]) tx[f] = d[n]; }); if (tx.len < 4) tx.len = 5; }
+    const p = pieceById(card.dataset.tk); if (!p) return;
+    const f = t.dataset.t, v = t.type === 'number' ? +t.value : t.value;
+    if (f === 'type') p.what = v; else if (f === 'start') p.off = v; else if (f === 'len') p.len = Math.max(0.3, v); else p.set = {...(p.set || {}), [f]: v};
+    sel = {type: 'text', pid: p.id, id: it.id};
+    if (f === 'type') {
+      if (p.what === 'title' && p.set.c === undefined) p.set.c = '';
+      if (isAnim(txOf(p))) { const d = TITLE_STYLES[p.what].defaults; ['a', 'b', 'c'].forEach((k, n) => { if (n < d.length && !p.set[k]) p.set[k] = d[n]; }); if (p.len < 4) p.len = 5; }
       renderInspector();
     }
-    renderTimeline(); seek(it._start + tx.start + Math.min(1, tx.len / 2), true); changed(); return;
+    layout(); renderTimeline(); seek(p._start + Math.min(1, p.len / 2), true); changed(); return;
   }
   if (t.dataset.o) {
-    const ov = it.overlays[+card.dataset.ok]; ov[t.dataset.o] = +t.value;
-    renderTimeline(); seek(it._start + ov.start + 0.05, true); changed();
+    const ov = pieceById(card.dataset.ok); if (!ov) return;
+    const f = t.dataset.o; if (f === 'start') ov.off = +t.value; else ov[f] = +t.value;
+    layout(); renderTimeline(); seek(ov._start + 0.05, true); changed();
   }
 });
 $('#inspector').addEventListener('click', e => {
@@ -1866,17 +2073,11 @@ $('#inspector').addEventListener('click', e => {
   if (t.id === 'editMotion') return openMotion(it, null);
   if (t.id === 'openSrc') return openSource(it.src, it);
   if (!it) return;
-  if (t.dataset.addText) {
-    const type = t.dataset.addText, st = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - 1)));
-    const defs = {caption: ['New caption', ''], banner: ['NEW SECTION', ''], title: ['SMALL TAG', 'BIG TITLE', 'A LINE UNDER IT'], next: ['NEXT PLACE', 'PART 2']}[type];
-    commit(() => { it.texts = it.texts || []; it.texts.push({type, a: defs[0], b: defs[1], ...(type === 'title' ? {c: defs[2]} : {}), start: st, len: type === 'banner' ? 4 : 3.5}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
-    return;
-  }
-  if (t.dataset.delText !== undefined) return commit(() => { it.texts.splice(+t.dataset.delText, 1); sel = {type: 'item', id: it.id}; });
-  if (t.dataset.delOver !== undefined) return commit(() => { it.overlays.splice(+t.dataset.delOver, 1); sel = {type: 'item', id: it.id}; });
-  if (t.dataset.motionOver !== undefined) return openMotion(it, +t.dataset.motionOver);
-  if (t.dataset.colorOver !== undefined) { const k = +t.dataset.colorOver; sel = {type: 'over', id: it.id, k, showColor: !(sel.type === 'over' && sel.k === k && sel.showColor)}; seek(it._start + it.overlays[k].start + 0.5, true); renderTimeline(); return renderInspector(); }
-  const cobj = sel.type === 'over' ? it.overlays[sel.k] : it;
+  if (t.dataset.addText) return addWords(it, t.dataset.addText, playhead);
+  if (t.dataset.delText !== undefined || t.dataset.delOver !== undefined) return commit(() => { delPiece(pieceById(t.dataset.delText || t.dataset.delOver)); sel = {type: 'item', id: it.id}; });
+  if (t.dataset.unpos !== undefined) { const p = pieceById(t.dataset.unpos); if (p) commit(() => { delete p.pos; }); return; }
+  if (t.dataset.motionOver !== undefined) return openMotion(it, t.dataset.motionOver);
+  const cobj = sel.type === 'over' ? pieceById(sel.pid) : it;
   if (t.dataset.cclear !== undefined) { commit(() => { delete cobj.color; }); return status('Color back to normal'); }
   if (t.dataset.cauto !== undefined) {
     t.disabled = true; t.textContent = '✨ Looking…';
@@ -1897,8 +2098,8 @@ $('#inspector').addEventListener('click', e => {
   }
   const card = t.closest('.card');
   if (card && !t.matches('input,select,button')) {
-    if (card.dataset.tk !== undefined) { sel = {type: 'text', id: it.id, k: +card.dataset.tk}; seek(it._start + it.texts[sel.k].start + 0.5, true); }
-    if (card.dataset.ok !== undefined) { sel = {type: 'over', id: it.id, k: +card.dataset.ok}; seek(it._start + it.overlays[sel.k].start + 0.5, true); }
+    const p = pieceById(card.dataset.tk || card.dataset.ok);
+    if (p) { sel = {type: isWords(p) ? 'text' : 'over', pid: p.id, id: it.id}; seek(p._start + 0.5, true); }
     renderTimeline(); renderInspector();
   }
 });
@@ -1910,8 +2111,7 @@ function split() {
   commit(() => {
     const b = JSON.parse(JSON.stringify(it, (k, v) => k.startsWith('_') ? undefined : v)); b.id = newId();
     if (it.kind === 'clip') { b.in = r1(it.in + at); it.out = b.in; } else { b.dur = r1(it.dur - at); it.dur = r1(at); }
-    b.texts = (it.texts || []).filter(x => x.start >= at).map(x => ({...x, start: r1(x.start - at)})); it.texts = (it.texts || []).filter(x => x.start < at);
-    b.overlays = (it.overlays || []).filter(x => x.start >= at).map(x => ({...x, start: r1(x.start - at)})); it.overlays = (it.overlays || []).filter(x => x.start < at);
+    PCS().forEach(p => { if (p.at === it.id && p.off >= at) { p.at = b.id; p.off = r2(p.off - at); } });  // what starts in the second half rides on it
     it.fade_out = 0; it.transition = 'cut'; b.fade_in = 0;
     P.items.splice(P.items.indexOf(it) + 1, 0, b); sel = {type: 'item', id: b.id};
   });
@@ -1921,16 +2121,18 @@ function del() {
   if (!sel) return; const it = findItem(sel.id); if (!it) return;
   commit(() => {
     if (sel.type === 'mclip') { const k = (MC() || []).findIndex(x => x.id === sel.mid); if (k >= 0) MC().splice(k, 1); sel = null; }
-    else if (sel.type === 'item') { const i = P.items.indexOf(it); P.items.splice(i, 1); const n = P.items[i] || P.items[i - 1]; sel = n ? {type: 'item', id: n.id} : null; }
-    else if (sel.type === 'over') { it.overlays.splice(sel.k, 1); sel = {type: 'item', id: it.id}; }
-    else { it.texts.splice(sel.k, 1); sel = {type: 'item', id: it.id}; }
+    else if (sel.type === 'item') {  // words and pictures that started on it stay where they were, on what's there now (format-2.0)
+      const i = P.items.indexOf(it); P.items.splice(i, 1);
+      const n = P.items[i] || P.items[i - 1]; sel = n ? {type: 'item', id: n.id} : null;
+    }
+    else if (sel.pid) { delPiece(pieceById(sel.pid)); sel = {type: 'item', id: it.id}; }
   });
 }
 
 /* ---------- photo movement (green start box, red end box) ---------- */
 let mTarget = null;
-function openMotion(it, k) {
-  const obj = k === null ? it : it.overlays[k];
+function openMotion(it, k) {  // k: an Over piece's id, or null for the item itself
+  const obj = k === null ? it : pieceById(k); if (!obj) return;
   pushUndo();
   const isClip = k === null && it.kind === 'clip';
   obj.motion = obj.motion || (isClip ? MOVES.still() : MOVES.in());
@@ -1970,7 +2172,7 @@ for (const [id, key] of [['#boxStart', 'start'], ['#boxEnd', 'end']]) {
 document.querySelectorAll('[data-m]').forEach(b => b.closest('.mtools') && b.addEventListener('click', () => { mTarget.obj.motion = MOVES[b.dataset.m](); drawBoxes(); renderFrame(); changed(); }));
 $('#mSwap').onclick = () => { const m = mTarget.obj.motion; [m.start, m.end] = [m.end, m.start]; drawBoxes(); renderFrame(); changed(); };
 $('#mPlay').onclick = () => {
-  const c = $('#mCanvas')._c, m = mTarget.obj.motion, d = (mTarget.k === null ? mTarget.it._dur : mTarget.it.overlays[mTarget.k].len) * 1000;
+  const c = $('#mCanvas')._c, m = mTarget.obj.motion, d = (mTarget.k === null ? mTarget.it._dur : mTarget.obj.len) * 1000;
   $('#boxStart').style.display = $('#boxEnd').style.display = 'none';
   const t0 = performance.now();
   const step = now => { const p = (now - t0) / d; applyMotion(c, m, p); if (p < 1) requestAnimationFrame(step); else setTimeout(() => { c.style.transform = 'none'; $('#boxStart').style.display = $('#boxEnd').style.display = ''; }, 500); };
@@ -2045,9 +2247,9 @@ $('#rowMain').addEventListener('dblclick', e => {
   const it = findItem(b.dataset.id); if (!it) return;
   if (it.kind === 'clip') openSource(it.src, it); else openMotion(it, null);  // a photo: straight to zoom and move
 });
-$('#rowOver').addEventListener('dblclick', e => {  // something on top of a clip: zoom and move it
-  const b = e.target.closest('.blk'); if (!b) return;
-  const it = findItem(b.dataset.id); if (it && b.dataset.k !== undefined) openMotion(it, +b.dataset.k);
+$('#tlInner').addEventListener('dblclick', e => {  // something on an Over row: zoom and move it
+  const b = e.target.closest('.blk.over[data-pid]'); if (!b) return;
+  const p = pieceById(b.dataset.pid), it = p && findItem(p.at); if (it) openMotion(it, p.id);
 });
 
 /* ---------- Make the video ---------- */
@@ -2144,13 +2346,16 @@ function showChanges(msgEl, before) {
   const changed = now.items.filter(x => was.has(x.id) && was.get(x.id) !== J(x)).map(x => x.id);
   const removed = before.items.filter(x => !now.items.some(y => y.id === x.id)).length;
   const music = J(before.music) !== J(now.music), brief = J(before.brief) !== J(now.brief);
+  const pWas = new Map((before.pieces || []).map(p => [p.id, J({...p, start: 0})]));
+  const tops = (now.pieces || []).filter(p => pWas.get(p.id) !== J({...p, start: 0})).map(p => p.id);
+  const topsGone = (before.pieces || []).filter(p => !(now.pieces || []).some(q => q.id === p.id)).length;
   // Pieces that only moved because others were added or taken out don't count as changed
-  if (!added.length && !changed.length && !removed && !music) { if (brief) msgEl.insertAdjacentHTML('beforeend', '<div class="changes"><span class="ch">📝 Updated the brief</span></div>'); $('#chatLog').scrollTop = 1e9; return; }
+  if (!added.length && !changed.length && !removed && !music && !tops.length && !topsGone) { if (brief) msgEl.insertAdjacentHTML('beforeend', '<div class="changes"><span class="ch">📝 Updated the brief</span></div>'); $('#chatLog').scrollTop = 1e9; return; }
   if (!before.items.length) {  // the first draft: everything is new, so no glow, just a line
     msgEl.insertAdjacentHTML('beforeend', `<div class="changes"><span class="ch">🎬 Built the first draft: ${now.items.length} pieces</span></div>`);
     $('#chatLog').scrollTop = 1e9; return;
   }
-  glow = new Set([...added, ...changed]);
+  glow = new Set([...added, ...changed, ...tops]);
   const mWas = new Map(((before.music || {}).clips || []).map(c => [c.id, J(c)]));
   glowMusic = new Set(((now.music || {}).clips || []).filter(c => mWas.get(c.id) !== J(c)).map(c => c.id));
   const num = id => P.items.findIndex(x => x.id === id) + 1;
@@ -2158,6 +2363,8 @@ function showChanges(msgEl, before) {
     return `<button class="ch" data-goto="${id}">${word === 'new' ? '＋' : '✨'} Piece ${num(id)} · ${esc(it.src.replace(/\.[^.]+$/, ''))}${word === 'new' ? ' (new)' : ''}</button>`; };
   const list = [...changed.map(id => chip(id, 'changed')), ...added.map(id => chip(id, 'new'))];
   if (removed) list.push(`<span class="ch">− Took out ${removed} piece${removed > 1 ? 's' : ''}</span>`);
+  if (tops.length) list.push(`<span class="ch">✨ Words or pictures on top (${tops.length})</span>`);
+  if (topsGone) list.push(`<span class="ch">− Took out words or pictures on top (${topsGone})</span>`);
   if (music) list.push('<span class="ch">♪ Music</span>');
   if (brief) list.push('<span class="ch">📝 Brief</span>');
   const shown = list.slice(0, 8), more = list.length - shown.length;
@@ -2208,7 +2415,7 @@ function chatContext() {
   const cur = itemAt(playhead); if (cur) parts.push(`At the red line: item ${cur.id} (${cur.src}).`);
   if (sel) {
     const it = findItem(sel.id);
-    if (it) parts.push(`Selected: ${sel.type === 'item' ? '' : sel.type + ' on '}item ${it.id} (${it.src}, ${it.kind}, starts at ${fmt(it._start)}, ${it._dur.toFixed(1)} s long)${sel.k !== undefined ? ', number ' + sel.k : ''}.`);
+    if (it) parts.push(`Selected: ${sel.type === 'item' ? '' : sel.type + ' on '}item ${it.id} (${it.src}, ${it.kind}, starts at ${fmt(it._start)}, ${it._dur.toFixed(1)} s long)${sel.pid ? `, piece ${sel.pid} on ${rowName((pieceById(sel.pid) || {}).row)}` : ''}.`);
   } else parts.push('Nothing is selected.');
   parts.push(`The whole video is ${fmtShort(total)} long with ${P.items.length} pieces.`);
   return parts.join(' ');
@@ -2345,12 +2552,12 @@ var recStart = 0, talkClicks = [], lastLive = null, pins = [], tagInfo = new Map
 const pointing = () => !claudeBusy && (listening() || $('#chatIn').value.trim() !== '');
 setInterval(() => document.body.classList.toggle('pointing', !!P && pointing()), 250);
 function pointAt(e) {
-  const t = clamp(tlX(e) / pps, 0, total), b = e.target.closest('.blk');
-  const it = b ? findItem(b.dataset.id) : itemAt(t);
+  const t = clamp(tlX(e) / pps, 0, total), b = e.target.closest('.blk'), pc = b && pieceById(b.dataset.pid);
+  const it = b ? findItem(b.dataset.id) || itemAt(t) : itemAt(t);
   const n = it ? P.items.indexOf(it) + 1 : 0, nm = it ? (it.kind === 'clip' ? 'clip ' : 'photo ') + n : '';
   let what, info;
-  if (b && b.dataset.role === 'over') { const ov = it.overlays[+b.dataset.k]; what = 'picture on top of ' + nm; info = `item ${it.id} overlay ${b.dataset.k}, ${ov.src}`; }
-  else if (b && b.dataset.role === 'text') { const tx = it.texts[+b.dataset.k]; what = 'words on ' + nm; info = `item ${it.id} text ${b.dataset.k}: "${[tx.a, tx.b].filter(Boolean).join(' / ').slice(0, 50)}"`; }
+  if (pc && !isWords(pc)) { what = 'picture on top of ' + nm; info = `piece ${pc.id} on ${rowName(pc.row)}, ${pc.src}`; }
+  else if (pc) { what = 'words on ' + nm; info = `piece ${pc.id} on ${rowName(pc.row)}: "${[pc.set && pc.set.a, pc.set && pc.set.b].filter(Boolean).join(' / ').slice(0, 50)}"`; }
   else if (e.target.closest('#rowMusic, #rowMusic2')) { what = 'the music'; info = 'the music' + (it ? `, during item ${it.id}` : ''); }
   else if (e.target.closest('#rowSound') && it) { what = 'sound of ' + nm; info = `item ${it.id}, ${it.src}, its own sound (volume ${it.volume ?? 1})`; }
   else if (it) { what = nm; info = `item ${it.id}, ${it.src}, ${(t - it._start).toFixed(1)} s into it`; }

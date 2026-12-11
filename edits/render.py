@@ -198,6 +198,12 @@ def layout(items):
     return t
 
 
+def shift(tx):
+    """Where a words picture goes: words dragged on the preview keep their spot ("pos", the center as parts of the frame)."""
+    p = tx.get("pos") or {}
+    return f"{round((float(p.get('x', 0.5)) - 0.5) * W)}:{round((float(p.get('y', 0.5)) - 0.5) * H)}"
+
+
 def segment(items, i):
     """One finished piece: picture (clip or moving photo), its photos on top, words, fades, sound."""
     it = items[i]
@@ -216,6 +222,8 @@ def segment(items, i):
             a = o["_start"] + ov["start"] - s0
             if a < d and a + ov["len"] > 0:
                 overs.append((ov, a))
+    texts.sort(key=lambda x: x[0].get("_z", 0))  # 2.0 rows: higher rows on top (sort keeps the old order within a row)
+    overs.sort(key=lambda x: x[0].get("_z", 0))
     key = h({"it": {k: v for k, v in it.items() if not k.startswith("_") and k not in ("texts", "overlays", "id")},
              "d": d, "fi": fi, "fo": fo, "texts": [[tx, round(a, 3)] for tx, a in texts],
              "overs": [[ov, round(a, 3)] for ov, a in overs],
@@ -272,7 +280,7 @@ def segment(items, i):
             t0 = max(0.0, a)
             cmd += ["-ss", f"{skip:.3f}", "-i", str(mov)]
             fc.append(f"[{k}:v]format=rgba,setpts=PTS-STARTPTS+{t0:.3f}/TB[o{k}];"
-                      f"[{cur}][o{k}]overlay=0:0:eof_action=pass:enable='gte(t,{t0:.3f})'[v{k}]")
+                      f"[{cur}][o{k}]overlay={shift(tx)}:eof_action=pass:enable='gte(t,{t0:.3f})'[v{k}]")
             cur, k = f"v{k}", k + 1
             continue
         png = B.overlay_png(tx["type"], tx.get("a", ""), tx.get("b", ""), tx.get("c", ""))
@@ -284,7 +292,7 @@ def segment(items, i):
         if a + tx["len"] <= d + 1e-6:
             fades.append(f"fade=out:st={max(t0, t1 - 0.4):.3f}:d=0.4:alpha=1")
         fc.append(f"[{k}:v]format=rgba{',' if fades else ''}{','.join(fades)}[o{k}];"
-                  f"[{cur}][o{k}]overlay=0:0:enable='between(t,{t0:.3f},{t1:.3f})'[v{k}]")
+                  f"[{cur}][o{k}]overlay={shift(tx)}:enable='between(t,{t0:.3f},{t1:.3f})'[v{k}]")
         cur, k = f"v{k}", k + 1
     vf = []
     if fi:
@@ -435,6 +443,10 @@ def main(name):
     B.W, B.H = W, H  # the words (build.overlay_png) are drawn at this size too
     items = proj["items"]
     total = layout(items)
+    # 2.0: words and pictures on top are pieces that ride on a main-row item; put them back on their items
+    import pieces as PC
+    PC.to_v2(proj, {it["id"]: it["_start"] for it in items})
+    PC.lower(proj, {it["id"]: it["_start"] for it in items})
     for c in (proj.get("music") or {}).get("clips") or []:  # music pieces ride along with the clip they start on
         at = next((it for it in items if it["id"] == c.get("at")), None)
         if at:

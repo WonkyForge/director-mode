@@ -44,6 +44,9 @@ def used(p):
             for o in it.get("overlays") or []:
                 if o.get("src"):
                     files.add(o["src"])
+        for pc in v.get("pieces") or []:  # 2.0: pictures on the Over rows
+            if pc.get("src"):
+                files.add(pc["src"])
         mus = v.get("music") or {}
         for c in mus.get("clips") or []:
             if c.get("song"):

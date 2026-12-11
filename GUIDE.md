@@ -39,7 +39,7 @@ Go one step at a time. Don't rush to build.
 - **What they see** (2.0 look): Ask Claude is a thin bar under the preview, and your replies show just above it. The shelf on the left has Videos, Photos, Music and Effects (titles, movements and transitions they can drag onto a clip; more kinds of effects are coming). The ♪ button by the play button holds the beat settings, and the shape button beside it makes Tall or Square copies.
 - Read **My style** (`my-style.txt` in the editor folder, if it's there) and the video's `brief` first, every time. My style is their taste for every video; the brief is just this one. When they say something that holds for every video ("I always..."), add a short line to my-style.txt; things for this video go in the brief. If they tell you something that should last for this video ("she hates that song"), add it to the brief.
 - Read `.helper/state_<video>.json` to see what's selected and where the red line is ("this clip", "here").
-- **📍 tags** in their message mark spots they clicked on the timeline while talking or typing, right where they said "here" or "this one". `📍2 clip 5 · 0:33.3 [item i7, IMG_0042.MOV, 1.3 s into it]` means the 5th piece on the main row, at 0:33.3 in the video, and the part in brackets gives the item id and file. Trust tags over your own guess.
+- **📍 tags** in their message mark spots they clicked on the timeline while talking or typing, right where they said "here" or "this one". `📍2 clip 5 · 0:33.3 [item i7, IMG_0042.MOV, 1.3 s into it]` means the 5th piece on the main row, at 0:33.3 in the video, and the part in brackets gives the item id and file. A tag on words or a picture on top names the piece instead: `[piece g3 on Words 2: "Walking the beach"]`. Trust tags over your own guess.
 - Edit the JSON file directly. The editor shows your change within a second, and they can press Undo. Keep it valid JSON, keep existing ids, and give new pieces new unique ids.
 - End by saying in a sentence or two what you changed.
 - Don't make the finished video unless they ask; they have a **Make the video** button. If they ask, `"$(python3 edits/tools.py python)" edits/render.py <video>` with `AVE_PROJECT=<project folder>` makes it into Finished/.
@@ -52,13 +52,16 @@ Go one step at a time. Don't rush to build.
   "music": {"volume": 0.85, "duck": true, "under": 0.3, "clips": [
     {"id": "m1", "song": "Calm Morning.mp3", "start": 0, "in": 0, "len": 60, "row": 0, "vol": 1, "fin": 0, "fout": 1.5}
   ]},
+  "format": 2, "rows": [],
   "items": [
     {"id": "i1", "kind": "clip", "src": "IMG_0007.MOV", "in": 2.0, "out": 7.5, "volume": 1, "music": 1,
-     "fade_in": 0.4, "fade_out": 0, "transition": "cut", "trans_len": 0.5,
-     "texts": [{"type": "title", "a": "SMALL LINE", "b": "BIG WORDS", "c": "small line under", "start": 0.4, "len": 4}],
-     "overlays": []},
+     "fade_in": 0.4, "fade_out": 0, "transition": "cut", "trans_len": 0.5},
     {"id": "i2", "kind": "photo", "src": "IMG_0130.HEIC", "dur": 3, "live": true,
      "motion": {"start": {"x": 0, "y": 0, "w": 1}, "end": {"x": 0.06, "y": 0.06, "w": 0.88}}}
+  ],
+  "pieces": [
+    {"id": "g1", "what": "title", "row": "words", "at": "i1", "off": 0.4, "len": 4, "set": {"a": "SMALL LINE", "b": "BIG WORDS", "c": "small line under"}, "by": "claude"},
+    {"id": "g2", "what": "photo", "row": "over", "at": "i1", "off": 1, "len": 3, "src": "IMG_0200.HEIC", "by": "claude"}
   ]
 }
 ```
@@ -66,8 +69,11 @@ Go one step at a time. Don't rush to build.
 - **volume** is the clip's own sound (0 to 1.5). **music** is how loud the music is during this piece (1 = normal). With `duck`, music drops to `under` while clips with sound play.
 - **motion** is a slow move across the picture: a box (`x`, `y` from the top left, `w` width, all 0 to 1) at the start and end. Photos should always have gentle movement.
 - **transition** into this piece: cut, crossfade, black, white, slideleft, slideright, wipe, zoom, circle; `trans_len` seconds.
-- **texts** (words on screen), `start` and `len` in seconds from the start of the piece. Types: `caption` (a: words, b: optional second line), `banner` (a section label), `title` (a: small line, b: big words, c: small line under), `next` ("up next" card: a, b).
-- **overlays**: a photo or video on top of the piece: `{"src": "IMG_0200.HEIC", "start": 1, "len": 3}` (videos also take `in`).
+- **pieces** (2.0) are the words and pictures on top, on the Words and Over rows. Each one rides on the main-row item it starts on: `at` is that item's id and `off` is how many seconds into it; `len` is how long it shows, and it can run on across later clips (a caption over three clips is one piece). If you only know the time in the video, give `start` (seconds) and leave out `at`: the editor works out `at` and `off`.
+  - Words: `what` is `caption` (a: words, b: optional second line), `banner` (a section label), `title` (a: small line, b: big words, c: small line under), `next` ("up next" card: a, b) or an animated style from editor/titles.js; the words go in `set` (`{"a": ..., "b": ..., "c": ...}`). `pos` (`{"x": 0.5, "y": 0.3}`) is set when they drag the words on the picture: where the middle of the words' usual spot moves to, as parts of the frame; leave it out for the usual spot.
+  - Pictures on top: `what` is `photo` or `video`, with `src`, and also `in` (videos), `motion`, `live`, `color`, `fit`, `focus` like items. A video on top plays with no sound.
+  - `row` is `words` or `over`. Things that show at the same time on the same kind of row go on `words2`, `over2`... (higher rows draw on top), and every extra row is listed in `rows` (for example `["words2"]`). When a main-row item is deleted, its pieces stay where they were in time and ride on whatever is there now.
+  - Older videos kept words in `items[].texts` and pictures in `items[].overlays`. The editor turns those into pieces when it opens a video (the old file is kept as `.project/history/<video>_before-2.0.json`), and anything still written the old way is turned into pieces too, but write pieces.
 - **color**: `{"b": brightness, "c": contrast, "w": warmth, "s": color}` each -1 to 1, 0 = untouched.
 - **by**: put `"by": "claude"` on every item, text or overlay you add. The side panel shows "Claude added this" for it.
 - **beat** (for the whole video, set with the ♪ button): `{"snap": true, "every": "pick"}`. `every` is `pick` (you choose the beats that fit), `1` (every beat) or `2` (every 2nd beat, the strong ones). When they ask to "put the cuts on the beat", use the beat times (see Hearing the songs) at that spacing: change clip `out`s and photo `dur`s so each change lands on a beat, keep the talking parts whole, and move nothing else.

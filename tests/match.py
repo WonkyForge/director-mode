@@ -129,11 +129,14 @@ def moments(page):
       P.items.forEach((it, i) => {
         const n = `piece ${i + 1} (${it.src})`;
         add(it._start + it._dur / 2, n + ', middle');
-        (it.texts || []).forEach(tx => add(it._start + tx.start + Math.min(tx.len * 0.6, Math.max(0, tx.len - 0.5)), n + `, words "${tx.b || tx.a || tx.type}"`));
-        (it.overlays || []).forEach(ov => add(it._start + ov.start + ov.len / 2, n + `, ${ov.src} on top`));
         if (it._x > 0) add(it._start + it._dur - it._x / 2, n + `, ${it.transition} into the next piece`);
         else if (i && P.items[i - 1].transition && P.items[i - 1].transition !== 'cut' && !P.items[i - 1]._x)
           add(it._start + Math.min(0.15, it._dur / 4), n + `, just after the ${P.items[i - 1].transition}`);
+      });
+      (P.pieces || []).forEach(p => {  // 2.0: words and pictures on the Words and Over rows
+        const n = `${p.row}${p.at ? ' on ' + p.at : ''}`, s = p.set || {};
+        if (/^words/.test(p.row)) add(p._start + Math.min(p.len * 0.6, Math.max(0, p.len - 0.5)), n + `, words "${s.b || s.a || p.what}"`);
+        else add(p._start + p.len / 2, n + `, ${p.src} on top`);
       });
       return out.sort((a, b) => a[0] - b[0]);
     }""")
