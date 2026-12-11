@@ -320,9 +320,12 @@
     M('bounce', 'Bounce', 'all'), M('float', 'Float', 'all'), M('pulse', 'Pulse', 'all'), M('shake', 'Shake', 'all'), M('wiggle', 'Wiggle', 'all'), M('flicker', 'Flicker', 'all'), M('spinloop', 'Spin loop', 'all'),
   ];
   const TYPE = {fade: 'fade', fadeout: 'fade', pop: 'pop', shrink: 'shrink', slide: 'slide', slideout: 'slide', rise: 'rise', riseline: 'rise', drop: 'drop', drift: 'drift', blurin: 'blur', blurout: 'blur', flip: 'flip', spin: 'spin', stomp: 'stomp', wipeon: 'wipe', flicker: 'flicker'};
-  const MDEF = {len: 0.6, amt: 0.5, from: 'see', dir: 'left', rdir: 'up', peak: 1.2, spring: 0.5, hard: 0.6};
+  const MDEF = {len: 0.6, amt: 0.5, from: 'see', dir: 'left', rdir: 'up', peak: 1.2, spring: 0.5, hard: 0.6, at: 1, close: 1.35, quick: 0.12, ax: 0.5, ay: 0.5};
   root.FX_MOVE_DEF = MDEF;
   root.moveFields = m => {
+    if (m.when === 'at') return [F.range('at', 'Starts at (seconds in)', 0, 15, 0.05, 'sec'), F.range('len', 'Stays close for', 0.2, 5, 0.05, 'sec'),
+      F.range('close', 'How close', 1.1, 2.2, 0.01, 'pct', ['a little', 'very']), F.range('quick', 'How fast it goes in', 0.04, 0.6, 0.01, 'sec', ['snap', 'smooth']),
+      F.range('ax', 'Aim across', 0, 1, 0.01, 'pct', ['left', 'right']), F.range('ay', 'Aim down', 0, 1, 0.01, 'pct', ['top', 'bottom'])];
     const t = TYPE[m.what], f = [F.select('when', 'When', [['in', 'Coming in'], ['out', 'Going out'], ['all', 'All along']])];
     if (m.when === 'all') f.push(F.range('amt', 'How much', 0.1, 1, 0.05, 'pct', ['a little', 'a lot']));
     else f.push(F.range('len', 'How long', 0.1, 2.5, 0.05, 'sec', ['quick', 'slow']));
@@ -384,11 +387,18 @@
      so the finished video (edits/render.py, frame by frame) and the preview move the picture exactly alike.
      Gives {op: see-through 0 to 1, x, y: shift as parts of the frame, s: size, r: turn in degrees, blur: px on a 1920-wide frame}.
      Rise from a line, wipe on and flip are for words only. */
-  root.ITEM_MOVES = root.FX_MOVES.filter(m => !['riseline', 'wipeon', 'flip'].includes(m.id));
+  root.ITEM_MOVES = [...root.FX_MOVES.filter(m => !['riseline', 'wipeon', 'flip'].includes(m.id)), M('punch', 'Punch in', 'at')];
   root.itemPose = function (moves, q, len) {
     const P = {op: 1, x: 0, y: 0, s: 1, r: 0, blur: 0};
     (moves || []).forEach(m0 => {
       const m = {...MDEF, ...m0};
+      if (m.when === 'at') {  // Punch in: a quick zoom toward a spot at a moment, a hold, and back out
+        const Q = Math.max(0.02, m.quick), a = m.at, b = a + Math.max(0.1, m.len);
+        const k = q < a || q > b + Q ? 0 : q < a + Q ? easeOut((q - a) / Q) : q <= b ? 1 : 1 - easeInOut((q - b) / Q);
+        const s = 1 + (m.close - 1) * k;
+        P.x += (m.ax - 0.5) * (1 - s); P.y += (m.ay - 0.5) * (1 - s); P.s *= s;
+        return;
+      }
       if (m.when === 'all') {
         const sp = 1.6 - m.amt, s = Math.sin(q * Math.PI * 2 / sp);
         if (m.what === 'bounce') P.y += -Math.abs(s) * 0.06 * (0.5 + m.amt);

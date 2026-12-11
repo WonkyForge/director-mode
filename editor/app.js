@@ -780,7 +780,7 @@ const FX_KINDS = [
   {id: 'overall', ic: '❄', name: 'Over all', soon: true, hint: 'Looks over the whole video: snow, film grain, light leaks, confetti.', ask: 'add soft snow over the whole video'},
   {id: 'sounds', ic: '🔊', name: 'Sounds', soon: true, hint: 'Whooshes, dings and cheers on their own Sound row.', ask: 'add a whoosh when the title comes in'},
   {id: 'trans', ic: '⧓', name: 'Transitions', hint: 'How one piece changes into the next. Drag one onto a clip: it goes on the change after that clip.', ask: 'put a crossfade between every photo'},
-  {id: 'tricks', ic: '◎', name: 'Photo tricks', soon: true, hint: 'Punch in, freeze frame, Polaroid and photo drops.', ask: 'punch in when he laughs'},
+  {id: 'tricks', ic: '◎', name: 'Photo tricks', hint: 'A quick punch in on a moment. Drag it onto a photo or clip right where it should happen. (Freeze frame, Polaroid and photo drops come later.)', ask: 'punch in when he laughs'},
 ];
 let fxTab = 'words';
 const MOVE_NAMES = [['in', 'Zoom in'], ['out', 'Pull back'], ['right', 'Slide right'], ['left', 'Slide left'], ['up', 'Tilt up'], ['closer', 'Zoom in, stay still'], ['still', 'No movement']];
@@ -796,6 +796,8 @@ function renderEffects() {
   else if (k.id === 'marks' || k.id === 'shapes') h = fxGroup(k.id);
   else if (k.id === 'moves') h = '<div class="fxHead">Slow moves across a photo</div>' + MOVE_NAMES.map(([v, n]) => tileHTML('moves:' + v, n, '', 'On a photo')).join('') +
     '<div class="fxHead">Movements for words, marks, shapes, or a whole photo or clip</div>' + (window.FX_MOVES || []).map(m => tileHTML('fxmove:' + m.id, m.label, '<span>Aa</span>', m.when === 'in' ? 'Coming in' : m.when === 'out' ? 'Going out' : 'All along')).join('');
+  else if (k.id === 'tricks') h = '<div class="fxHead">On a photo or clip</div>' + tileHTML('trick:punch', 'Punch in', '<span>⊕</span>', 'At a moment') +
+    `<div class="fxSoon">Freeze frame, Polaroid and photo drops come in a later 2.0 step.</div>`;
   else if (k.id === 'trans') h = TRANS.map(([v, n]) => tileHTML('trans:' + v, n, `<span>${esc(TRANS_TAG[v] || '|')}</span>`)).join('');
   else h = `<div class="fxSoon"><b>${esc(k.name)}</b> come in a later 2.0 step. ${esc(k.hint)}</div>` + (k.id === 'sounds' ? moreLinks('sounds') : '');
   g.innerHTML = h;
@@ -841,6 +843,10 @@ function playSample(fx, tile) {
     from = playhead; len = Math.max(2, Math.min(base.len, 4));
     S.words = {...JSON.parse(JSON.stringify(base)), id: 'sample', len, moves: [{...FX_MOVE_DEF, what: v, when: m.when}], _start: from};
     if (isFx(on)) S.hide = on.id;
+  } else if (kind === 'trick') {
+    const at = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - 1.2)));
+    it.moves = [...(it.moves || []), {what: 'punch', when: 'at', at, len: 0.8, close: 1.35, quick: 0.12}];
+    from = Math.max(it._start, it._start + at - 0.5); len = 2;
   } else if (kind === 'moves') {
     if (it.kind !== 'photo') it = P.items.find(x => x.kind === 'photo' && x._start >= it._start) || [...P.items].reverse().find(x => x.kind === 'photo');
     if (!it) return status('Movements go on photos. Add a photo to see one.');
@@ -884,6 +890,12 @@ function dropEffect(fx, t, row) {
     seek(Math.max(0, it._start + it._dur - 1)); return status('Transition: ' + TRANS.find(x => x[0] === v)[1]);
   }
   if (kind === 'fx') return addFx(it, rest, t, row);
+  if (kind === 'trick') {  // Punch in, right where it was dropped
+    const at = r1(clamp(t - it._start, 0, Math.max(0, it._dur - 0.5)));
+    commit(() => { it.moves = [...(it.moves || []), {what: 'punch', when: 'at', at, len: 1, close: 1.35, quick: 0.12}]; sel = {type: 'item', id: it.id}; SECT.imoves = true; });
+    seek(Math.max(it._start, it._start + at - 0.5), true); if (!playing) togglePlay(true);
+    return status('Punch in at ' + at.toFixed(1) + ' s into this ' + (it.kind === 'clip' ? 'clip' : 'photo') + '. Aim it in the side panel.');
+  }
   if (kind === 'fxmove') {  // a movement onto words, a mark or a shape: the one at that spot (on that row, if it was dropped on one)
     const at = PCS().filter(p => isFx(p) && t >= p._start - 0.05 && t < p._start + p.len + 0.05);
     const p = row === 'main' ? null : at.find(x => x.row === row) || at.find(x => rowKind(x.row) === rowKind(row)) || at[0];
@@ -1960,7 +1972,7 @@ function movesHTML(moves, list) {
     mv += `<div class="card plain mv"><div class="row2"><select data-mv="${i}" data-mk="what">${list.map(x => `<option value="${x.id}"${x.id === m.what ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select><button class="trash" data-mvdel="${i}" title="Take this movement off">${TRASH}</button></div>` +
       moveFields(mm).filter(f => list === FX_MOVES || f.k !== 'from').map(f => fxControl(f, mm, `data-mv="${i}" data-mk="${f.k}"`)).join('') + '</div>';
   });
-  return mv + `<div class="row2"><select class="mini" data-mvadd><option value="">+ Add a movement…</option>${['in', 'out', 'all'].map(w => `<optgroup label="${w === 'in' ? 'Coming in' : w === 'out' ? 'Going out' : 'All along'}">${list.filter(x => x.when === w).map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
+  return mv + `<div class="row2"><select class="mini" data-mvadd><option value="">+ Add a movement…</option>${['in', 'out', 'all', 'at'].filter(w => list.some(x => x.when === w)).map(w => `<optgroup label="${w === 'in' ? 'Coming in' : w === 'out' ? 'Going out' : w === 'all' ? 'All along' : 'At a moment'}">${list.filter(x => x.when === w).map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
 }
 // what the movement cards are working on: the selected words, mark or shape, or else the selected photo or clip
 function mvTarget() {
@@ -1970,7 +1982,7 @@ function mvTarget() {
   const it = sel.type === 'item' && findItem(sel.id);
   return it ? {o: it, ms: it.moves || [], start: it._start, len: it._dur, list: ITEM_MOVES, item: true} : null;
 }
-const seekMove = (T, m) => seek(m.when === 'out' ? Math.max(T.start, T.start + T.len - (m.len || 0.6) - 0.3) : T.start + 0.01, true);
+const seekMove = (T, m) => seek(m.when === 'out' ? Math.max(T.start, T.start + T.len - (m.len || 0.6) - 0.3) : m.when === 'at' ? Math.max(T.start, T.start + (m.at || 0) - 0.4) : T.start + 0.01, true);
 // a change to a movement card on a photo or clip
 function itemMoveChange(t, value) {
   const T = mvTarget(); if (!T || !T.item) return false;
@@ -1981,7 +1993,7 @@ function itemMoveChange(t, value) {
   if (key === 'what') { const m = ITEM_MOVES.find(x => x.id === v); if (m) ms[i].when = m.when; }
   T.o.moves = ms;
   if (key === 'what' || key === 'when') renderInspectorSoon();
-  if (key === 'when' || key === 'what' || key === 'len') seekMove(T, ms[i]);
+  if (key === 'when' || key === 'what' || key === 'len' || key === 'at') seekMove(T, ms[i]);
   if (t.type === 'range') t.nextElementSibling.textContent = fxFmt(t.dataset.fmt, v);
   renderFrame(); changed(); return true;
 }
@@ -2018,7 +2030,8 @@ $('#inspector').addEventListener('change', e => {
   if (t.dataset.mvadd !== undefined && t.value) {
     const T = mvTarget(), m = T && T.list.find(x => x.id === t.value); t.value = '';
     if (!m) return;
-    commit(() => { T.o.moves = [...T.ms, {what: m.id, when: m.when, len: 0.6}]; });
+    const at = T.item ? r1(clamp(playhead - T.start, 0, Math.max(0, T.len - 0.5))) : 0;
+    commit(() => { T.o.moves = [...T.ms, m.when === 'at' ? {what: m.id, when: 'at', at, len: 1, close: 1.35, quick: 0.12} : {what: m.id, when: m.when, len: 0.6}]; });
     seekMove(T, m); if (!playing) togglePlay(true);
   }
 });
