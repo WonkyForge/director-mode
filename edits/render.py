@@ -120,6 +120,7 @@ def picture(src, dur, m, live, look=None):
 
 
 # Transitions that overlap the two pieces (Phase 2, 2026-12-02). "black" is a dip: fade out, then fade in.
+MOVING = ("slideleft", "slideright", "zoom", "wipe", "circle")  # transitions that move or cut off the pictures
 XFADE = {"crossfade": "fade", "white": "fadewhite", "slideleft": "slideleft", "slideright": "slideright",
          "wipe": "wipeleft", "zoom": "zoomin", "circle": "circleopen"}
 
@@ -196,13 +197,13 @@ def fx_piece(fx):
     return p
 
 
-def fx_layer(fx, a, k, cur, cmd, fc):
-    """Lay a drawing-engine piece that starts a seconds into this segment over the picture so far."""
+def fx_layer(fx, a, k, cur, cmd, fc, lo=0.0):
+    """Lay a drawing-engine piece that starts a seconds into this segment over the picture so far (shown from lo on)."""
     mov = fx_piece(fx)
     skip, t0 = max(0.0, -a), max(0.0, a)
     cmd += ["-ss", f"{skip:.3f}", "-i", str(mov)]
     fc.append(f"[{k}:v]format=rgba,setpts=PTS-STARTPTS+{t0:.3f}/TB[o{k}];"
-              f"[{cur}][o{k}]overlay=0:0:eof_action=pass:enable='gte(t,{t0:.3f})'[v{k}]")
+              f"[{cur}][o{k}]overlay=0:0:eof_action=pass:enable='gte(t,{max(t0, lo):.3f})'[v{k}]")
     return f"v{k}", k + 1
 
 
@@ -262,9 +263,21 @@ def segment(items, i):
                 overs.append((ov, a))
     texts.sort(key=lambda x: x[0].get("_z", 0))  # 2.0 rows: higher rows on top (sort keeps the old order within a row)
     overs.sort(key=lambda x: x[0].get("_z", 0))
+    # In a slide, zoom, wipe or circle, words and pictures on top go with the clip they started on (the editor does the
+    # same): one that started before this clip waits until the change into it is over, and one that starts during the
+    # change out of this clip belongs to the next clip. (Before, a piece running across a slide showed twice.)
+    x_in = pv["_x"] if pv and pv.get("transition") in MOVING else 0.0
+    x_out = it["_x"] if it.get("transition") in MOVING else 0.0
+    lo = {}
+    if x_in or x_out:
+        keep = lambda lst: [(o, a) for o, a in lst if not (x_out and a >= d - x_out - 1e-6)]
+        texts, overs = keep(texts), keep(overs)
+        for o, a in texts + overs:
+            if x_in and a < 0:
+                lo[id(o)] = x_in
     key = h({"it": {k: v for k, v in it.items() if not k.startswith("_") and k not in ("texts", "overlays", "id")},
-             "d": d, "fi": fi, "fo": fo, "texts": [[tx, round(a, 3)] for tx, a in texts],
-             "overs": [[ov, round(a, 3)] for ov, a in overs],
+             "d": d, "fi": fi, "fo": fo, "texts": [[tx, round(a, 3)] + ([round(lo[id(tx)], 3)] if id(tx) in lo else []) for tx, a in texts],
+             "overs": [[ov, round(a, 3)] + ([round(lo[id(ov)], 3)] if id(ov) in lo else []) for ov, a in overs],
              # bump when the way Live Photo clips are made changes, so old pieces get re-made
              "live_rule": 2 if it.get("live") or any(ov.get("live") for ov, _ in overs) else 0,
              # words: re-made when the banner/caption look changes (lower third, 2026-12-03)
@@ -304,7 +317,7 @@ def segment(items, i):
         cur = "vc"
     for ov, a in overs:
         if ov.get("type") == FX:  # a mark or shape (2.0 drawing engine)
-            cur, k = fx_layer(ov["fx"], a, k, cur, cmd, fc)
+            cur, k = fx_layer(ov["fx"], a, k, cur, cmd, fc, lo.get(id(ov), 0.0))
             continue
         if pathlib.Path(ov["src"]).suffix.lower() in (".mov", ".mp4", ".m4v"):  # a video cutaway: no sound (2026-12-03)
             mp4 = moving_video(B.proxy(ov["src"]), ov.get("in", 0), ov["len"], ov.get("motion"), look=look_of(ov))  # the proxy has normal (non-HDR) colors
@@ -314,11 +327,11 @@ def segment(items, i):
         cmd += ["-ss", f"{skip:.3f}", "-i", str(mp4)]
         t0 = max(0.0, a)
         cf = color_filter(ov.get("color"))
-        fc.append(f"[{k}:v]{cf + ',' if cf else ''}setpts=PTS-STARTPTS+{t0:.3f}/TB[c{k}];[{cur}][c{k}]overlay=eof_action=pass:enable='gte(t,{t0:.3f})'[v{k}]")
+        fc.append(f"[{k}:v]{cf + ',' if cf else ''}setpts=PTS-STARTPTS+{t0:.3f}/TB[c{k}];[{cur}][c{k}]overlay=eof_action=pass:enable='gte(t,{max(t0, lo.get(id(ov), 0.0)):.3f})'[v{k}]")
         cur, k = f"v{k}", k + 1
     for tx, a in texts:
         if tx.get("type") == FX:  # 2.0 drawing-engine words
-            cur, k = fx_layer(tx["fx"], a, k, cur, cmd, fc)
+            cur, k = fx_layer(tx["fx"], a, k, cur, cmd, fc, lo.get(id(tx), 0.0))
             continue
         if tx.get("type") in ANIM_TYPES:  # animated title: its own see-through video, does its own in and out
             mov = anim_title(tx)
@@ -326,7 +339,7 @@ def segment(items, i):
             t0 = max(0.0, a)
             cmd += ["-ss", f"{skip:.3f}", "-i", str(mov)]
             fc.append(f"[{k}:v]format=rgba,setpts=PTS-STARTPTS+{t0:.3f}/TB[o{k}];"
-                      f"[{cur}][o{k}]overlay={shift(tx)}:eof_action=pass:enable='gte(t,{t0:.3f})'[v{k}]")
+                      f"[{cur}][o{k}]overlay={shift(tx)}:eof_action=pass:enable='gte(t,{max(t0, lo.get(id(tx), 0.0)):.3f})'[v{k}]")
             cur, k = f"v{k}", k + 1
             continue
         png = B.overlay_png(tx["type"], tx.get("a", ""), tx.get("b", ""), tx.get("c", ""))
@@ -338,7 +351,7 @@ def segment(items, i):
         if a + tx["len"] <= d + 1e-6:
             fades.append(f"fade=out:st={max(t0, t1 - 0.4):.3f}:d=0.4:alpha=1")
         fc.append(f"[{k}:v]format=rgba{',' if fades else ''}{','.join(fades)}[o{k}];"
-                  f"[{cur}][o{k}]overlay={shift(tx)}:enable='between(t,{t0:.3f},{t1:.3f})'[v{k}]")
+                  f"[{cur}][o{k}]overlay={shift(tx)}:enable='between(t,{max(t0, lo.get(id(tx), 0.0)):.3f},{t1:.3f})'[v{k}]")
         cur, k = f"v{k}", k + 1
     vf = []
     if fi:

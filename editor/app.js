@@ -1652,6 +1652,10 @@ function renderFrame() {
   photoEls.forEach(el => { if (!shown.has(el)) { el.style.opacity = 0; if (el._v && !el._v.paused) el._v.pause(); } });
   $('#black').style.opacity = clamp(black, 0, 1);
   $('#white').style.opacity = clamp(white, 0, 1);
+  // In a slide, zoom, wipe or circle, the words and pictures on top go with the clip they started on, the way the
+  // finished video makes them (each clip is made with its own words and pictures, then the two are blended).
+  const TR = prev ? transLook(prev.transition, clamp((t - it._start) / prev._x, 0, 1)) : null;
+  const trOf = (q, W, H) => (TR && TR(q._start < it._start ? 'a' : 'b', W, H)) || {};
   // photos over clips
   const liveOver = new Set();
   PCS().forEach(ov => {
@@ -1664,6 +1668,7 @@ function renderFrame() {
     el.style.zIndex = rowNum(ov.row);  // Over 2 sits on top of Over
     // load it 2 s early, hidden and cued, so back-to-back pieces join with no flash of the clip underneath
     if (t < a) { el.style.display = 'none'; if (el._v) { if (!el._v.paused) el._v.pause(); const cue = isPhoto(ov.src) ? 0 : (ov.in || 0); if (Math.abs(el._v.currentTime - cue) > 0.05) el._v.currentTime = cue; } return; }
+    { const tr = trOf(ov, stage.clientWidth, stage.clientHeight); el.style.transform = tr.tf || ''; el.style.clipPath = tr.clip || ''; el.style.transformOrigin = tr.origin || ''; }
     el.style.display = 'block'; applyMotion(el._c, ov.motion || MOVES.in(), (t - a) / ov.len); frameFit(el._c, ov, isPhoto(ov.src) ? ASPECT[ov.src] : 0); applyColor(el, ov.color);
     if (el._v) { if (isPhoto(ov.src)) syncLive(el._v, t - a, ov.len, LIVE[ov.src].dur); else syncLive(el._v, (ov.in || 0) + t - a, ov.len, 1e9); }
   });
@@ -1682,6 +1687,7 @@ function renderFrame() {
       let A = animEls.get(key);
       if (!A) { const el = document.createElement('div'); el.className = 'tw fxw'; layerText.appendChild(el); A = {el, pose: buildFx(el, p, FW, FH)}; animEls.set(key, A); }
       A.el.dataset.pid = p.id; A.el.style.zIndex = zOf(p);
+      const tr = trOf(p, FW, FH); A.el.style.transform = tr.tf || ''; A.el.style.clipPath = tr.clip || ''; A.el.style.transformOrigin = tr.origin || '';
       A.pose(t - a); return;
     }
     const mv = pos.x !== 0.5 || pos.y !== 0.5 ? `translate(${r1((pos.x - 0.5) * FW)}px,${r1((pos.y - 0.5) * FH)}px)` : '';
@@ -1689,11 +1695,13 @@ function renderFrame() {
       const key = [p.id, tx.type, tx.a, tx.b, tx.c, tx.len, a].join('|'); liveAnim.add(key);
       let A = animEls.get(key);
       if (!A) { const el = document.createElement('div'); el.className = 'tw'; layerText.appendChild(el); A = {el, pose: buildTitle(el, tx)}; animEls.set(key, A); }
-      A.el.dataset.pid = p.id; A.el.style.zIndex = rowNum(p.row); A.el.style.transform = mv;
+      const tr = trOf(p, FW, FH);
+      A.el.dataset.pid = p.id; A.el.style.zIndex = rowNum(p.row); A.el.style.transform = ((tr.tf || '') + ' ' + mv).trim(); A.el.style.clipPath = tr.clip || ''; A.el.style.transformOrigin = tr.origin || '';
       A.pose(t - a); return;
     }
     const op = clamp(Math.min((t - a) / 0.4, (a + tx.len - t) / 0.4), 0, 1);
-    html += `<div class="t" data-pid="${p.id}" style="opacity:${op};z-index:${rowNum(p.row)}${mv ? ';transform:' + mv : ''}">${textHTML(tx)}</div>`;
+    const tr = trOf(p, FW, FH), tf = ((tr.tf || '') + ' ' + mv).trim();
+    html += `<div class="t" data-pid="${p.id}" style="opacity:${op};z-index:${rowNum(p.row)}${tf ? ';transform:' + tf : ''}${tr.clip ? ';clip-path:' + tr.clip : ''}${tr.origin ? ';transform-origin:' + tr.origin : ''}">${textHTML(tx)}</div>`;
   });
   animEls.forEach((A, key) => { if (!liveAnim.has(key)) { A.el.remove(); animEls.delete(key); } });
   if (textPlain.innerHTML !== html) textPlain.innerHTML = html;
@@ -1712,6 +1720,16 @@ function renderFrame() {
     } else audioFor(cur.name);
   }
   placePlayhead();
+}
+// How a transition moves each side (a: the clip going out, b: the one coming in), for things laid on top of them.
+// W and H are the frame in the units of the layer it's used on. Same moves as the main picture in renderFrame.
+function transLook(kind, p) {
+  if (kind === 'slideleft') return (s, W) => ({tf: `translateX(${r1(s === 'a' ? -p * W : (1 - p) * W)}px)`});
+  if (kind === 'slideright') return (s, W) => ({tf: `translateX(${r1(s === 'a' ? p * W : -(1 - p) * W)}px)`});
+  if (kind === 'zoom') return (s, W, H) => s === 'a' ? {tf: `scale(${1 + p * 0.6})`, origin: `${W / 2}px ${H / 2}px`} : {};
+  if (kind === 'wipe') return (s, W, H) => s === 'b' ? {clip: `polygon(${r1((1 - p) * W)}px 0px,${W}px 0px,${W}px ${H}px,${r1((1 - p) * W)}px ${H}px)`} : {};
+  if (kind === 'circle') return (s, W, H) => s === 'b' ? {clip: `circle(${r1(p * 0.75 * Math.sqrt((W * W + H * H) / 2))}px at ${W / 2}px ${H / 2}px)`} : {};
+  return null;
 }
 function textHTML(tx) {
   const a = esc(tx.a), b = esc(tx.b), c = esc(tx.c);
