@@ -67,6 +67,7 @@ Go one step at a time. Don't rush to build.
 ```
 - **items** play in order on the main row. A `clip` uses `in` and `out` (seconds in the source video); a `photo` uses `dur`. `live: true` plays a photo's Live Photo clip instead of the still (only if .helper/live.json lists it).
 - **volume** is the clip's own sound (0 to 1.5). **music** is how loud the music is during this piece (1 = normal). With `duck`, music drops to `under` while clips with sound play.
+- **moves** (2.0, on an item) moves the whole photo or clip, with the same list as words (below): `[{"what": "pop", "when": "in", "len": 0.6}]`. Everything but riseline, wipeon and flip works here. Use them sparingly (a pop or slide on a title photo, a shake on a funny moment); most pieces should have none. The space around a moved picture is black.
 - **motion** is a slow move across the picture: a box (`x`, `y` from the top left, `w` width, all 0 to 1) at the start and end. Photos should always have gentle movement.
 - **transition** into this piece: cut, crossfade, black, white, slideleft, slideright, wipe, zoom, circle; `trans_len` seconds.
 - **pieces** (2.0) are the words and pictures on top, on the Words and Over rows. Each one rides on the main-row item it starts on: `at` is that item's id and `off` is how many seconds into it; `len` is how long it shows, and it can run on across later clips (a caption over three clips is one piece). If you only know the time in the video, give `start` (seconds) and leave out `at`: the editor works out `at` and `off`.

@@ -636,7 +636,7 @@ SYSTEM = """You are Claude, co-editing a video with {who} inside Director Mode (
 Don't assume they know code. Answer in a few short, plain sentences with everyday words.
 The project folder is {proj} (your working folder). The editor app's code and notes are in {app}.
 The edit lives in Videos/{name}.json (the full format is in {app}/GUIDE.md: "items" are the clips and photos on the main row in
-order, with in/out or dur, motion boxes, fades, transitions, volume, music, live; "pieces" are the words and pictures on top, each
+order, with in/out or dur, motion boxes, "moves" (2.0 movements on the whole picture), fades, transitions, volume, music, live; "pieces" are the words and pictures on top, each
 on a row (words, words2..., over, over2...) and riding on the item it starts on: "at" = that item's id, "off" = seconds into it,
 "len"; words have "what" (caption, banner, title, next or an animated style) and "set" {a, b, c}; 2.0 words, marks and shapes
 (bigword, quote, typewriter, arrow, circle, badge, countdown and more, see GUIDE.md "Words, marks and shapes") have "set" with

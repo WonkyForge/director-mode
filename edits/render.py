@@ -4,7 +4,7 @@ Run:  "$(python3 edits/tools.py python)" edits/render.py video1   (AVE_PROJECT=<
 Each piece is rendered on its own and remembered, so after small changes only the changed
 pieces are re-made. Then the pieces are joined (with any crossfades) and the music is mixed in.
 """
-import sys, os, re, json, hashlib, pathlib, datetime, shutil
+import sys, os, re, json, math, hashlib, pathlib, datetime, shutil
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build as B
@@ -207,6 +207,75 @@ def fx_layer(fx, a, k, cur, cmd, fc, lo=0.0):
     return f"v{k}", k + 1
 
 
+def move_track(moves, d):
+    """Where a moving photo or clip is at every frame (editor/engine.js itemTrack, the same math the preview uses).
+    Asked once of a hidden browser, then remembered."""
+    eng = (B.ROOT / "editor" / "engine.js").read_text()
+    p = B.WORK / "move_tracks" / f"{h([moves, round(d, 3), FPS, eng])}.json"
+    if p.exists():
+        return json.loads(p.read_text())
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(args=["--mute-audio"])
+        pg = br.new_page()
+        pg.goto((B.ROOT / "edits" / "engine.html").as_uri())
+        tr = pg.evaluate("([m, d, f]) => itemTrack(m, d, f)", [moves, d, FPS])
+        br.close()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(tr))
+    return tr
+
+
+def _per_frame(vals):
+    """An ffmpeg expression that gives vals[n] on frame n (runs of the same value are joined, the last one holds on)."""
+    runs, i = [], 0
+    while i < len(vals):
+        j = i
+        while j + 1 < len(vals) and abs(vals[j + 1] - vals[i]) < 0.05:
+            j += 1
+        runs.append((i, j, vals[i]))
+        i = j + 1
+    # looked up as a balanced tree of ifs (a long flat sum ran out of room in ffmpeg's expression reader)
+    def tree(rs):
+        if len(rs) == 1:
+            return f"{rs[0][2]:.1f}"
+        m = len(rs) // 2
+        return f"if(lt(in,{rs[m][0]}),{tree(rs[:m])},{tree(rs[m:])})"
+    return tree(runs)
+
+
+def item_moves(moves, d, cur, fc):
+    """Move the whole picture (2.0 movements on a main-row photo or clip): it turns, grows or shrinks, slides and fades
+    over black, frame by frame. Each frame's four corners are worked out here and the picture is stretched onto them
+    (ffmpeg's perspective filter), so the frame keeps its size. (Changing the size frame by frame didn't work: ffmpeg
+    quietly scaled every frame back to the first size, so zooms were lost.)"""
+    tr = move_track(moves, d)
+    PW, PH = W + 4, H + 4  # a see-through edge of 2 px, so the space around the moved picture stays clear
+    corners = [[] for _ in range(8)]
+    for op, x, y, s, r, bl in tr:
+        cx, cy, hw, hh = PW / 2 + x * W, PH / 2 + y * H, s * PW / 2, s * PH / 2
+        ca, sa = math.cos(r * 3.141592653589793 / 180), math.sin(r * 3.141592653589793 / 180)
+        for n, (dx, dy) in enumerate(((-hw, -hh), (hw, -hh), (-hw, hh), (hw, hh))):
+            corners[2 * n].append(cx + dx * ca - dy * sa)
+            corners[2 * n + 1].append(cy + dx * sa + dy * ca)
+    blur = any(f[5] > 0.01 for f in tr)
+    lines = []
+    for f, (op, x, y, s, r, bl) in enumerate(tr):
+        c = f"colorchannelmixer@mc aa {max(0.0, min(1.0, op)):.4f}" + (f", gblur@mg sigma {max(0.0, bl * W / 1920):.2f}" if blur else "")
+        lines.append(f"{max(0.0, f / FPS - 0.001):.4f} [enter] {c};")
+    cf = B.WORK / "move_tracks" / f"{h(lines)}.cmd"
+    cf.parent.mkdir(parents=True, exist_ok=True)
+    if not cf.exists():
+        cf.write_text("\n".join(lines) + "\n")
+    q = str(cf).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    pers = ":".join(f"{'xy'[n % 2]}{n // 2}='{_per_frame(c)}'" for n, c in enumerate(corners))
+    fc.append(f"color=black:s={W}x{H}:r={FPS}:d={d:.3f}[mb];"
+              f"[{cur}]format=yuva444p,pad={PW}:{PH}:2:2:color=black@0,perspective={pers}:sense=destination:eval=frame,"
+              f"crop={W}:{H}:2:2,sendcmd=f='{q}',colorchannelmixer@mc=aa=1{',gblur@mg=sigma=0' if blur else ''}[mm];"
+              f"[mb][mm]overlay=0:0:shortest=1[mv]")
+    return "mv"
+
+
 _SOUND = {}
 
 
@@ -282,12 +351,13 @@ def segment(items, i):
              "live_rule": 2 if it.get("live") or any(ov.get("live") for ov, _ in overs) else 0,
              # words: re-made when the banner/caption look changes (lower third, 2026-12-03)
              "frames_rule": 1,
+             **({"moves_rule": 4} if it.get("moves") else {}),  # bump when the way whole pictures move changes
              **({"size": [W, H]} if (W, H) != (1920, 1080) else {}),  # pieces are cut to their exact number of frames (2026-12-03)
              "look": h((B.ROOT / "edits" / "overlay.html").read_text()) if any(tx.get("type") not in ANIM_TYPES + (FX,) for tx, _ in texts) else 0,
              # animated titles: re-made when their style in titles.js changes (thank-you order, 2026-12-03)
              "anim_look": h((B.ROOT / "editor" / "titles.js").read_text()) if any(tx.get("type") in ANIM_TYPES for tx, _ in texts) else 0,
              # 2.0 drawing-engine pieces: re-made when editor/engine.js changes
-             **({"fx_look": h((B.ROOT / "editor" / "engine.js").read_text())} if any(o.get("type") == FX for o, _ in texts + overs) else {})})
+             **({"fx_look": h((B.ROOT / "editor" / "engine.js").read_text())} if it.get("moves") or any(o.get("type") == FX for o, _ in texts + overs) else {})})
     out = SEG / f"{key}.mp4"
     if B.reuse(out):
         return out
@@ -315,6 +385,8 @@ def segment(items, i):
     if color_filter(it.get("color")):
         fc.append(f"[v0]{color_filter(it['color'])}[vc]")
         cur = "vc"
+    if it.get("moves"):
+        cur = item_moves(it["moves"], d, cur, fc)
     for ov, a in overs:
         if ov.get("type") == FX:  # a mark or shape (2.0 drawing engine)
             cur, k = fx_layer(ov["fx"], a, k, cur, cmd, fc, lo.get(id(ov), 0.0))

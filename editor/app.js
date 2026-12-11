@@ -785,8 +785,8 @@ function renderEffects() {
   const fxGroup = grp => { let out = '', last = ''; Object.values(window.FX_KINDS || {}).filter(x => x.group === grp).forEach(x => { if (x.sub !== last) { out += `<div class="fxHead">${esc(x.sub)}</div>`; last = x.sub; } out += tileHTML('fx:' + x.id, x.label, `<div class="fxmini" data-k="${x.id}"></div>`); }); return out; };
   if (k.id === 'words') h = '<div class="fxHead">Simple words</div>' + WORD_KINDS().map(([v, n, sample]) => tileHTML('words:' + v, n, `<span>${esc(sample)}</span>`)).join('') + fxGroup('words');
   else if (k.id === 'marks' || k.id === 'shapes') h = fxGroup(k.id);
-  else if (k.id === 'moves') h = '<div class="fxHead">On photos</div>' + MOVE_NAMES.map(([v, n]) => tileHTML('moves:' + v, n, '', 'On a photo')).join('') +
-    '<div class="fxHead">On words, marks and shapes</div>' + (window.FX_MOVES || []).map(m => tileHTML('fxmove:' + m.id, m.label, '<span>Aa</span>', m.when === 'in' ? 'Coming in' : m.when === 'out' ? 'Going out' : 'All along')).join('');
+  else if (k.id === 'moves') h = '<div class="fxHead">Slow moves across a photo</div>' + MOVE_NAMES.map(([v, n]) => tileHTML('moves:' + v, n, '', 'On a photo')).join('') +
+    '<div class="fxHead">Movements for words, marks, shapes, or a whole photo or clip</div>' + (window.FX_MOVES || []).map(m => tileHTML('fxmove:' + m.id, m.label, '<span>Aa</span>', m.when === 'in' ? 'Coming in' : m.when === 'out' ? 'Going out' : 'All along')).join('');
   else if (k.id === 'trans') h = TRANS.map(([v, n]) => tileHTML('trans:' + v, n, `<span>${esc(TRANS_TAG[v] || '|')}</span>`)).join('');
   else h = `<div class="fxSoon"><b>${esc(k.name)}</b> come in a later 2.0 step. ${esc(k.hint)}</div>` + (k.id === 'sounds' ? moreLinks('sounds') : '');
   g.innerHTML = h;
@@ -820,6 +820,14 @@ function playSample(fx, tile) {
   } else if (kind === 'fxmove') {
     // on the words, mark or shape you picked (or some sample words), with just this movement
     const m = (window.FX_MOVES || []).find(x => x.id === v), on = sel && pieceById(sel.pid);
+    const onIt = !on && sel && sel.type === 'item' && findItem(sel.id);
+    if (onIt && ITEM_MOVES.some(x => x.id === v)) {  // a photo or clip is picked: show it on the whole picture
+      onIt.moves = [{...FX_MOVE_DEF, what: v, when: m.when}]; layout();
+      from = m.when === 'out' ? Math.max(onIt._start, onIt._start + onIt._dur - 1.6) : onIt._start; len = Math.min(onIt._dur, 3);
+      SAMPLE = S; S.end = Math.min(total, from + len); tile.classList.add('playing');
+      $('#sampleTag').innerHTML = `<b>Sample: ${esc(m.label)}</b><span>Drag it onto the timeline to use it</span><button title="Stop the sample">✕</button>`;
+      $('#sampleTag').hidden = false; seek(from, true); if (!playing) togglePlay(true); return;
+    }
     const base = isFx(on) ? on : {what: 'bigword', row: 'words', set: {a: 'Hello!'}, len: 2.5};
     from = playhead; len = Math.max(2, Math.min(base.len, 4));
     S.words = {...JSON.parse(JSON.stringify(base)), id: 'sample', len, moves: [{...FX_MOVE_DEF, what: v, when: m.when}], _start: from};
@@ -869,9 +877,14 @@ function dropEffect(fx, t, row) {
   if (kind === 'fx') return addFx(it, rest, t, row);
   if (kind === 'fxmove') {  // a movement onto words, a mark or a shape: the one at that spot (on that row, if it was dropped on one)
     const at = PCS().filter(p => isFx(p) && t >= p._start - 0.05 && t < p._start + p.len + 0.05);
-    const p = at.find(x => x.row === row) || at.find(x => rowKind(x.row) === rowKind(row)) || at[0];
-    if (!p) return status('Drop the movement on words, a mark or a shape on the timeline');
+    const p = row === 'main' ? null : at.find(x => x.row === row) || at.find(x => rowKind(x.row) === rowKind(row)) || at[0];
     const m = (window.FX_MOVES || []).find(x => x.id === rest);
+    if (!p) {  // on the main row (or where there are no words): it moves the whole photo or clip
+      if (!ITEM_MOVES.some(x => x.id === rest)) return status(`${m.label} is for words, marks and shapes. Drop it on one of those.`);
+      commit(() => { it.moves = [...(it.moves || []).filter(x => x.when !== m.when || m.when === 'all'), {what: rest, when: m.when, len: 0.6}]; sel = {type: 'item', id: it.id}; });
+      seekMove({start: it._start, len: it._dur}, m); if (!playing) togglePlay(true);
+      return status(`${m.label} on the whole ${it.kind === 'clip' ? 'clip' : 'photo'}`);
+    }
     commit(() => { p.moves = [...fxMoves(p).filter(x => x.when !== m.when || m.when === 'all'), {what: rest, when: m.when, len: 0.6}]; sel = {type: isWords(p) ? 'text' : 'over', pid: p.id, id: p.at}; });
     seek(m.when === 'out' ? Math.max(p._start, p._start + p.len - 1.2) : p._start + 0.01, true); if (!playing) togglePlay(true);
     return status(`${m.label} on ${fxName(p)}`);
@@ -1598,7 +1611,7 @@ function renderFrame() {
     if (item.kind === 'clip') {
       // the incoming clip must not grab the player the outgoing clip is using this frame
       const v = getVideo(item, isActive ? prevV : activeV); shown.add(v); if (!isActive) prevV = v;
-      v._wrap.style.opacity = opacity; v._wrap.style.zIndex = isActive ? 2 : 1; resetMove(v._wrap); applyColor(v._wrap, item.color);
+      v._wrap.style.zIndex = isActive ? 2 : 1; resetMove(v._wrap); v._wrap.style.opacity = itemMove(v._wrap, item, lt, opacity); applyColor(v._wrap, item.color);
       applyMotion(v._wrap._c, item.motion || MOVES.still(), lt / item._dur); frameFit(v._wrap._c, item);
       // Near the end of the source video (a clip that runs to its last frame, or one still showing while it slides or
       // fades into the next piece), hold the last frame. Telling an ended video to play starts it over from the top:
@@ -1610,7 +1623,7 @@ function renderFrame() {
       else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - st) > 0.02) v.currentTime = st; }
     } else {
       const el = photoElFor(item);
-      shown.add(el); el.style.opacity = opacity; el.style.zIndex = isActive ? 2 : 1; resetMove(el); applyColor(el, item.color);
+      shown.add(el); el.style.zIndex = isActive ? 2 : 1; resetMove(el); el.style.opacity = itemMove(el, item, lt, opacity); applyColor(el, item.color);
       applyMotion(el._c, item.motion || MOVES.still(), lt / item._dur); frameFit(el._c, item, ASPECT[item.src]);
       if (el._v) syncLive(el._v, lt, item._dur, LIVE[item.src].dur);
       wrap = el;
@@ -1622,12 +1635,13 @@ function renderFrame() {
     if (prev) {
       const p = clamp((t - it._start) / prev._x, 0, 1), kind = prev.transition;
       const a = show(prev, 1, false), b = show(it, kind === 'crossfade' || kind === 'zoom' ? p : 1, true);
-      if (kind === 'white') { b.style.opacity = p < 0.5 ? 0 : 1; white = p < 0.5 ? p * 2 : 2 - p * 2; }
-      else if (kind === 'slideleft') { a.style.transform = `translateX(${-p * 100}%)`; b.style.transform = `translateX(${(1 - p) * 100}%)`; }
-      else if (kind === 'slideright') { a.style.transform = `translateX(${p * 100}%)`; b.style.transform = `translateX(${-(1 - p) * 100}%)`; }
+      const tf = (w, t2) => { w.style.transform = (t2 + ' ' + (w._mv || '')).trim(); };  // the change, then the piece's own movement
+      if (kind === 'white') { b.style.opacity = p < 0.5 ? 0 : b.style.opacity; white = p < 0.5 ? p * 2 : 2 - p * 2; }
+      else if (kind === 'slideleft') { tf(a, `translateX(${-p * 100}%)`); tf(b, `translateX(${(1 - p) * 100}%)`); }
+      else if (kind === 'slideright') { tf(a, `translateX(${p * 100}%)`); tf(b, `translateX(${-(1 - p) * 100}%)`); }
       else if (kind === 'wipe') b.style.clipPath = `inset(0 0 0 ${(1 - p) * 100}%)`;
       else if (kind === 'circle') b.style.clipPath = `circle(${p * 75}% at 50% 50%)`;
-      else if (kind === 'zoom') a.style.transform = `scale(${1 + p * 0.6})`;
+      else if (kind === 'zoom') tf(a, `scale(${1 + p * 0.6})`);
     }
     else show(it, 1, true);
     const lt = t - it._start, fi = effFadeIn(i0), fo = effFadeOut(i0);
@@ -1841,6 +1855,8 @@ function renderInspector() {
   if (it.transition !== 'cut') fd += field('Length', `<input type="number" step="0.1" min="0.2" max="3" data-f="trans_len" value="${it.trans_len}"> s`);
   const fadeOn = it.fade_in || it.fade_out || (it.transition && it.transition !== 'cut');
   h += sect('fades', 'Fades and transitions' + (fadeOn ? '<span class="dot"></span>' : ''), fd, {tipText: 'Fades go to and from black. You can also drag the small white tabs at the top corners of a clip on the timeline.'});
+  const ims = it.moves || [];
+  h += sect('imoves', 'Movements' + (ims.length ? '<span class="dot"></span>' : ''), movesHTML(ims, ITEM_MOVES), {extra: ims.length || '', tipText: 'Moves the whole picture: how it comes in, goes out, or keeps moving. You can also drag a movement from Effects › Movements onto it on the timeline.'});
   h += colorGroup(it.color, 'item');
   let w = '';
   const mine = PCS().filter(p => isWords(p) && p.at === it.id).sort((x, y) => x.off - y.off);
@@ -1907,18 +1923,46 @@ function renderFxPanel(el, it, p) {
   main += field('Shows at', `<input type="number" step="0.1" data-fxt="off" value="${p.off}"> s`) + field('For', `<input type="number" step="0.1" min="0.3" data-fxt="len" value="${p.len}"> s`);
   main += `<div class="note">${p.pos && (p.pos.x !== kd.pos.x || p.pos.y !== kd.pos.y) ? `Moved on the picture. <button class="link" data-fxhome>Put it back</button>` : kd.full ? '' : 'Drag it on the picture to move it.'}</div>`;
   h += `<div class="card plain">${main}</div>`;
-  let mv = '';
-  moves.forEach((m, i) => {
-    const mm = {...FX_MOVE_DEF, ...m};
-    mv += `<div class="card plain mv"><div class="row2"><select data-mv="${i}" data-mk="what">${FX_MOVES.map(x => `<option value="${x.id}"${x.id === m.what ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select><button class="trash" data-mvdel="${i}" title="Take this movement off">${TRASH}</button></div>` +
-      moveFields(mm).map(f => fxControl(f, mm, `data-mv="${i}" data-mk="${f.k}"`)).join('') + '</div>';
-  });
-  mv += `<div class="row2"><select class="mini" data-mvadd><option value="">+ Add a movement…</option>${['in', 'out', 'all'].map(w => `<optgroup label="${w === 'in' ? 'Coming in' : w === 'out' ? 'Going out' : 'All along'}">${FX_MOVES.filter(x => x.when === w).map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
+  const mv = movesHTML(moves, FX_MOVES);
   h += sect('fxmoves', 'Movements', mv, {open: SECT.fxmoves ?? true, extra: moves.length || '', tipText: 'How it comes in, goes out, or keeps moving. You can also drag a movement from Effects › Movements onto it on the timeline.'});
   el.innerHTML = h + byClaude(p);
 }
+// the movement cards (words, marks and shapes, and whole photos and clips): list = the moves that fit
+function movesHTML(moves, list) {
+  let mv = '';
+  moves.forEach((m, i) => {
+    const mm = {...FX_MOVE_DEF, ...m};
+    mv += `<div class="card plain mv"><div class="row2"><select data-mv="${i}" data-mk="what">${list.map(x => `<option value="${x.id}"${x.id === m.what ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select><button class="trash" data-mvdel="${i}" title="Take this movement off">${TRASH}</button></div>` +
+      moveFields(mm).filter(f => list === FX_MOVES || f.k !== 'from').map(f => fxControl(f, mm, `data-mv="${i}" data-mk="${f.k}"`)).join('') + '</div>';
+  });
+  return mv + `<div class="row2"><select class="mini" data-mvadd><option value="">+ Add a movement…</option>${['in', 'out', 'all'].map(w => `<optgroup label="${w === 'in' ? 'Coming in' : w === 'out' ? 'Going out' : 'All along'}">${list.filter(x => x.when === w).map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
+}
+// what the movement cards are working on: the selected words, mark or shape, or else the selected photo or clip
+function mvTarget() {
+  if (!sel) return null;
+  const p = sel.pid && pieceById(sel.pid);
+  if (isFx(p)) return {o: p, ms: fxMoves(p), start: p._start, len: p.len, list: FX_MOVES};
+  const it = sel.type === 'item' && findItem(sel.id);
+  return it ? {o: it, ms: it.moves || [], start: it._start, len: it._dur, list: ITEM_MOVES, item: true} : null;
+}
+const seekMove = (T, m) => seek(m.when === 'out' ? Math.max(T.start, T.start + T.len - (m.len || 0.6) - 0.3) : T.start + 0.01, true);
+// a change to a movement card on a photo or clip
+function itemMoveChange(t, value) {
+  const T = mvTarget(); if (!T || !T.item) return false;
+  const num = t.type === 'range' || t.type === 'number';
+  const v = value !== undefined ? value : num ? +t.value : t.value;
+  const i = +t.dataset.mv, ms = JSON.parse(JSON.stringify(T.ms)), key = t.dataset.mk; if (!ms[i]) return true;
+  ms[i][key] = v;
+  if (key === 'what') { const m = ITEM_MOVES.find(x => x.id === v); if (m) ms[i].when = m.when; }
+  T.o.moves = ms;
+  if (key === 'what' || key === 'when') renderInspectorSoon();
+  if (key === 'when' || key === 'what' || key === 'len') seekMove(T, ms[i]);
+  if (t.type === 'range') t.nextElementSibling.textContent = fxFmt(t.dataset.fmt, v);
+  renderFrame(); changed(); return true;
+}
 // changes from the panel: settings (data-fxk), size (data-fxp), time (data-fxt) and movements (data-mv + data-mk)
 function fxPanelChange(t, value) {
+  if (t.dataset.mv !== undefined && sel && sel.type === 'item' && !sel.pid) return itemMoveChange(t, value);
   const p = sel && pieceById(sel.pid); if (!isFx(p)) return false;
   const num = t.type === 'range' || t.type === 'number' || t.dataset.dial !== undefined;
   const v = value !== undefined ? value : num ? +t.value : t.value;
@@ -1947,14 +1991,15 @@ $('#inspector').addEventListener('input', e => { if (fxPanelChange(e.target)) e.
 $('#inspector').addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.mvadd !== undefined && t.value) {
-    const p = pieceById(sel && sel.pid), m = FX_MOVES.find(x => x.id === t.value); t.value = '';
-    if (!isFx(p) || !m) return;
-    commit(() => { p.moves = [...fxMoves(p), {what: m.id, when: m.when, len: 0.6}]; });
-    seek(m.when === 'out' ? Math.max(p._start, p._start + p.len - 1) : p._start + 0.01, true); if (!playing) togglePlay(true);
+    const T = mvTarget(), m = T && T.list.find(x => x.id === t.value); t.value = '';
+    if (!m) return;
+    commit(() => { T.o.moves = [...T.ms, {what: m.id, when: m.when, len: 0.6}]; });
+    seekMove(T, m); if (!playing) togglePlay(true);
   }
 });
 $('#inspector').addEventListener('click', e => {
   const t = e.target.closest('button,[data-dial]'); if (!t) return;
+  if (t.dataset.mvdel !== undefined) { const T = mvTarget(); if (T && T.item) { const i = +t.dataset.mvdel; commit(() => { T.o.moves = T.ms.filter((_, n) => n !== i); if (!T.o.moves.length) delete T.o.moves; }); e.stopImmediatePropagation(); return; } }
   const p = sel && pieceById(sel.pid); if (!isFx(p)) return;
   if (t.dataset.setc) { pushUndo(); fxPanelChange(t, t.dataset.setc); e.stopImmediatePropagation(); return; }
   if (t.dataset.switch !== undefined) { pushUndo(); fxPanelChange(t, !t.classList.contains('on')); e.stopImmediatePropagation(); return; }
@@ -2004,7 +2049,16 @@ function renderSongPanel(el, it) {
     ${owner && sp.end >= total - 1e-6 ? field('End on its ending', `<input type="checkbox" data-send${owner.song_end ? ' checked' : ''}>${tip('The song starts partway in, so its real ending lands right as the video ends.')}`) : ''}
     ${field('Music here', slider('data-f="music"', it.music ?? 1, 1.5))}` + musicSect();
 }
-const resetMove = w => { if (w.style.transform) w.style.transform = ''; if (w.style.clipPath) w.style.clipPath = ''; };
+const resetMove = w => { if (w.style.transform) w.style.transform = ''; if (w.style.clipPath) w.style.clipPath = ''; if (w.style.filter) w.style.filter = ''; w._mv = ''; };
+// 2.0 movements on a whole photo or clip (engine.js itemPose: the same numbers the finished video uses)
+function itemMove(w, item, lt, opacity) {
+  if (!item.moves || !item.moves.length || !window.itemPose) { w._mv = ''; return opacity; }
+  const P = itemPose(item.moves, lt, item._dur);
+  w._mv = `translate(${P.x * 100}%,${P.y * 100}%) rotate(${P.r}deg) scale(${P.s})`;
+  w.style.transform = w._mv;
+  w.style.filter = P.blur > 0.01 ? `blur(${P.blur * stage.clientWidth / 1920}px)` : '';
+  return opacity * P.op;
+}
 function colorGroup(c, target) {
   c = c || {};
   const sl = (k, label, lo, hi) => field(label, `<input type="range" min="-1" max="1" step="0.05" data-col="${k}" value="${c[k] || 0}" title="${lo} ↔ ${hi}"><span>${Math.round((c[k] || 0) * 100)}</span>`);

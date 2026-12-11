@@ -380,6 +380,57 @@
     return o;
   }
 
+  /* Movements on a whole photo or clip on the main row (2.0). The same moves as on words, but given as plain numbers,
+     so the finished video (edits/render.py, frame by frame) and the preview move the picture exactly alike.
+     Gives {op: see-through 0 to 1, x, y: shift as parts of the frame, s: size, r: turn in degrees, blur: px on a 1920-wide frame}.
+     Rise from a line, wipe on and flip are for words only. */
+  root.ITEM_MOVES = root.FX_MOVES.filter(m => !['riseline', 'wipeon', 'flip'].includes(m.id));
+  root.itemPose = function (moves, q, len) {
+    const P = {op: 1, x: 0, y: 0, s: 1, r: 0, blur: 0};
+    (moves || []).forEach(m0 => {
+      const m = {...MDEF, ...m0};
+      if (m.when === 'all') {
+        const sp = 1.6 - m.amt, s = Math.sin(q * Math.PI * 2 / sp);
+        if (m.what === 'bounce') P.y += -Math.abs(s) * 0.06 * (0.5 + m.amt);
+        else if (m.what === 'float') P.y += s * 0.03;
+        else if (m.what === 'pulse') P.s *= 1 + Math.max(0, s) * 0.12 * (0.5 + m.amt);
+        else if (m.what === 'shake') { P.x += Math.sin(q * 50) * 8 * m.amt / 1920; P.y += Math.cos(q * 41) * 6 * m.amt / 1080; }
+        else if (m.what === 'wiggle') P.r += s * 6 * (0.5 + m.amt);
+        else if (m.what === 'flicker') P.op *= Math.sin(q * 23) > 0.85 ? 0.35 : 1;
+        else if (m.what === 'spinloop') P.r += (q / sp) * 360;
+        else if (m.what === 'fade') P.op *= 0.5 + 0.5 * m.amt;
+        return;
+      }
+      const L = Math.max(0.05, +m.len || 0.6), out = m.when === 'out';
+      const p = out ? clamp((len - q) / L, 0, 1) : clamp(q / L, 0, 1), e = easeOut(p), type = TYPE[m.what] || 'fade';
+      if (type === 'fade') P.op *= easeInOut(p);
+      else if (type === 'shrink') P.s *= e;
+      else if (type === 'pop') {
+        const peak = m.peak, sp = m.spring, aa = 0.42; let s;
+        if (p < aa) s = peak * easeOut(p / aa); else { const r = (p - aa) / (1 - aa); s = 1 + (peak - 1) * Math.exp(-(6 - 3 * sp) * r) * Math.cos((1 + sp * 4) * Math.PI * r); }
+        P.s *= s; P.op *= clamp(p * 6, 0, 1);
+      } else if (type === 'slide') {
+        const d = (1 - e) * (out ? -1 : 1);  // a whole picture slides all the way in from the edge
+        if (m.dir === 'left') P.x -= d; else if (m.dir === 'right') P.x += d; else if (m.dir === 'down') P.y -= Math.abs(d); else P.y += Math.abs(d);
+      } else if (type === 'rise') {
+        const d = (1 - e) * 0.6; P.op *= clamp(p * 2.5, 0, 1);
+        if (m.rdir === 'down') P.y -= d; else if (m.rdir === 'left') P.x -= d; else if (m.rdir === 'right') P.x += d; else P.y += d;
+      } else if (type === 'drop') { P.y += p < 0.6 ? -(1 - easeOut(p / 0.6)) * 1.2 : Math.sin((p - 0.6) / 0.4 * Math.PI) * -0.06 * (1 - p); P.op *= clamp(p * 4, 0, 1); }
+      else if (type === 'drift') { P.x += (1 - e) * -0.08; P.y += (1 - e) * 0.04; P.op *= e; }
+      else if (type === 'blur') { P.blur += (1 - e) * 20; P.op *= e; }
+      else if (type === 'spin') { P.r += (1 - e) * -200; P.s *= e; }
+      else if (type === 'flicker') P.op *= p >= 1 ? 1 : (Math.sin(q * 40) > 0.2 - p ? 1 : 0.15);
+      else if (type === 'stomp') {
+        const aa = 0.32;
+        if (p < aa) { const r = easeOut(p / aa) ** 2; P.s *= 1 + (1 - r) * (0.6 + m.hard); P.op *= clamp(p / aa * 2, 0, 1); }
+        else { const r = (p - aa) / (1 - aa), amp = (1 - r) ** 2 * (2 + m.hard * 10); P.x += Math.sin(r * 55) * amp / 1920; P.y += Math.cos(r * 43) * amp / 1080; }
+      }
+    });
+    return P;
+  };
+  // the whole track, one pose per frame (the finished video asks for this)
+  root.itemTrack = (moves, len, fps) => Array.from({length: Math.max(1, Math.round(len * fps))}, (_, f) => { const P = root.itemPose(moves, f / fps, len); return [P.op, P.x, P.y, P.s, P.r, P.blur]; });
+
   /* ---------------- Building one piece ---------------- */
   root.fxSettings = p => ({...((KINDS[p.what] || {}).set || {}), ...(p.set || {})});
   root.fxMoves = p => Array.isArray(p.moves) ? p.moves : (KINDS[p.what] || {}).moves || [];
