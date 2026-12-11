@@ -120,9 +120,10 @@ def picture(src, dur, m, live, look=None):
 
 
 # Transitions that overlap the two pieces (Phase 2, 2026-12-02). "black" is a dip: fade out, then fade in.
-MOVING = ("slideleft", "slideright", "zoom", "wipe", "circle")  # transitions that move or cut off the pictures
+MOVING = ("slideleft", "slideright", "zoom", "wipe", "wiperight", "wipeup", "wipedown", "smoothleft", "smoothright", "circle")  # transitions that move or cut off the pictures
 XFADE = {"crossfade": "fade", "white": "fadewhite", "slideleft": "slideleft", "slideright": "slideright",
-         "wipe": "wipeleft", "zoom": "zoomin", "circle": "circleopen"}
+         "wipe": "wipeleft", "wiperight": "wiperight", "wipeup": "wipeup", "wipedown": "wipedown",
+         "smoothleft": "smoothleft", "smoothright": "smoothright", "whip": "hblur", "zoom": "zoomin", "circle": "circleopen"}
 
 
 def color_filter(c):

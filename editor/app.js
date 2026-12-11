@@ -44,9 +44,18 @@ function r4(v) { return Math.round(v * 10000) / 10000; }
 /* ---------- transitions and color (Phase 2, 2026-12-02) ---------- */
 // Transitions that overlap two pieces. "black" is a dip (fade out, fade in), "cut" is nothing.
 const TRANS = [['cut', 'Straight cut'], ['crossfade', 'Mix (crossfade)'], ['black', 'Dip to black'], ['white', 'Dip to white'],
-  ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['wipe', 'Wipe'], ['zoom', 'Zoom through'], ['circle', 'Circle open']];
-const OVERLAP = new Set(['crossfade', 'white', 'slideleft', 'slideright', 'wipe', 'zoom', 'circle']);
-const TRANS_TAG = {crossfade: '⤫ mix', black: '◐ black', white: '○ white', slideleft: '← slide', slideright: '→ slide', wipe: '▌ wipe', zoom: '⊕ zoom', circle: '◯ circle'};
+  ['slideleft', 'Push left'], ['slideright', 'Push right'], ['wipe', 'Wipe left'], ['wiperight', 'Wipe right'], ['wipeup', 'Wipe up'], ['wipedown', 'Wipe down'],
+  ['smoothleft', 'Soft wipe left'], ['smoothright', 'Soft wipe right'], ['whip', 'Whip (blur)'], ['zoom', 'Zoom through'], ['circle', 'Circle open']];
+const OVERLAP = new Set(['crossfade', 'white', 'slideleft', 'slideright', 'wipe', 'wiperight', 'wipeup', 'wipedown', 'smoothleft', 'smoothright', 'whip', 'zoom', 'circle']);
+const TRANS_TAG = {crossfade: '⤫ mix', black: '◐ black', white: '○ white', slideleft: '← push', slideright: '→ push', wipe: '▌ wipe', wiperight: '▐ wipe', wipeup: '▀ wipe', wipedown: '▄ wipe',
+  smoothleft: '◧ soft', smoothright: '◨ soft', whip: '≋ whip', zoom: '⊕ zoom', circle: '◯ circle'};
+// Soft wipe (ffmpeg xfade smoothleft/smoothright): how much of the new picture shows across the frame, as a mask.
+// The new picture's share at x (0 to 1 across) is smoothstep(x + 2p - 1), mirrored for the right-hand one.
+function softMask(p, right) {
+  const ss = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, st = [];
+  for (let i = 0; i <= 20; i++) { const x = i / 20; st.push(`rgba(0,0,0,${ss((right ? 1 - x : x) + 2 * p - 1).toFixed(3)}) ${i * 5}%`); }
+  return `linear-gradient(to right,${st.join(',')})`;
+}
 // Color sliders, each -1 to 1 (0 = untouched). The finished video uses the same numbers (edits/render.py color_filter).
 const hasColor = c => c && ['b', 'c', 'w', 's'].some(k => Math.abs(c[k] || 0) > 1e-3);
 function applyColor(wrap, c) {
@@ -1634,12 +1643,23 @@ function renderFrame() {
   if (it) {
     if (prev) {
       const p = clamp((t - it._start) / prev._x, 0, 1), kind = prev.transition;
-      const a = show(prev, 1, false), b = show(it, kind === 'crossfade' || kind === 'zoom' ? p : 1, true);
+      const a = show(prev, 1, false), b = show(it, kind === 'crossfade' || kind === 'zoom' || kind === 'whip' ? p : 1, true);
       const tf = (w, t2) => { w.style.transform = (t2 + ' ' + (w._mv || '')).trim(); };  // the change, then the piece's own movement
       if (kind === 'white') { b.style.opacity = p < 0.5 ? 0 : b.style.opacity; white = p < 0.5 ? p * 2 : 2 - p * 2; }
       else if (kind === 'slideleft') { tf(a, `translateX(${-p * 100}%)`); tf(b, `translateX(${(1 - p) * 100}%)`); }
       else if (kind === 'slideright') { tf(a, `translateX(${p * 100}%)`); tf(b, `translateX(${-(1 - p) * 100}%)`); }
       else if (kind === 'wipe') b.style.clipPath = `inset(0 0 0 ${(1 - p) * 100}%)`;
+      else if (kind === 'wiperight') b.style.clipPath = `inset(0 ${(1 - p) * 100}% 0 0)`;
+      else if (kind === 'wipeup') b.style.clipPath = `inset(${(1 - p) * 100}% 0 0 0)`;
+      else if (kind === 'wipedown') b.style.clipPath = `inset(0 0 ${(1 - p) * 100}% 0)`;
+      else if (kind === 'smoothleft' || kind === 'smoothright') { const m = softMask(p, kind === 'smoothright'); b.style.webkitMaskImage = m; b.style.maskImage = m; }
+      else if (kind === 'whip') {  // a mix with a sideways smear, strongest in the middle (ffmpeg hblur: a box blur up to half the frame wide)
+        const pr = p <= 0.5 ? p * 2 : (1 - p) * 2, sd = (1 + stage.clientWidth / 2 * pr) / Math.sqrt(12);
+        let f = $('#whipBlur');
+        if (!f) { stage.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="position:absolute"><filter id="whipF" x="0" y="0" width="1" height="1"><feGaussianBlur id="whipBlur" edgeMode="duplicate" stdDeviation="0 0"/></filter></svg>'); f = $('#whipBlur'); }
+        f.setAttribute('stdDeviation', `${sd.toFixed(1)} 0`);
+        [a, b].forEach(w => { w.style.filter = ((w.style.filter || '') + ' url(#whipF)').trim(); });
+      }
       else if (kind === 'circle') b.style.clipPath = `circle(${p * 75}% at 50% 50%)`;
       else if (kind === 'zoom') tf(a, `scale(${1 + p * 0.6})`);
     }
@@ -1682,7 +1702,7 @@ function renderFrame() {
     el.style.zIndex = rowNum(ov.row);  // Over 2 sits on top of Over
     // load it 2 s early, hidden and cued, so back-to-back pieces join with no flash of the clip underneath
     if (t < a) { el.style.display = 'none'; if (el._v) { if (!el._v.paused) el._v.pause(); const cue = isPhoto(ov.src) ? 0 : (ov.in || 0); if (Math.abs(el._v.currentTime - cue) > 0.05) el._v.currentTime = cue; } return; }
-    { const tr = trOf(ov, stage.clientWidth, stage.clientHeight); el.style.transform = tr.tf || ''; el.style.clipPath = tr.clip || ''; el.style.transformOrigin = tr.origin || ''; }
+    { const tr = trOf(ov, stage.clientWidth, stage.clientHeight); el.style.transform = tr.tf || ''; el.style.clipPath = tr.clip || ''; el.style.transformOrigin = tr.origin || ''; setMask(el, tr.mask); }
     el.style.display = 'block'; applyMotion(el._c, ov.motion || MOVES.in(), (t - a) / ov.len); frameFit(el._c, ov, isPhoto(ov.src) ? ASPECT[ov.src] : 0); applyColor(el, ov.color);
     if (el._v) { if (isPhoto(ov.src)) syncLive(el._v, t - a, ov.len, LIVE[ov.src].dur); else syncLive(el._v, (ov.in || 0) + t - a, ov.len, 1e9); }
   });
@@ -1701,7 +1721,7 @@ function renderFrame() {
       let A = animEls.get(key);
       if (!A) { const el = document.createElement('div'); el.className = 'tw fxw'; layerText.appendChild(el); A = {el, pose: buildFx(el, p, FW, FH)}; animEls.set(key, A); }
       A.el.dataset.pid = p.id; A.el.style.zIndex = zOf(p);
-      const tr = trOf(p, FW, FH); A.el.style.transform = tr.tf || ''; A.el.style.clipPath = tr.clip || ''; A.el.style.transformOrigin = tr.origin || '';
+      const tr = trOf(p, FW, FH); A.el.style.transform = tr.tf || ''; A.el.style.clipPath = tr.clip || ''; A.el.style.transformOrigin = tr.origin || ''; setMask(A.el, tr.mask);
       A.pose(t - a); return;
     }
     const mv = pos.x !== 0.5 || pos.y !== 0.5 ? `translate(${r1((pos.x - 0.5) * FW)}px,${r1((pos.y - 0.5) * FH)}px)` : '';
@@ -1710,12 +1730,12 @@ function renderFrame() {
       let A = animEls.get(key);
       if (!A) { const el = document.createElement('div'); el.className = 'tw'; layerText.appendChild(el); A = {el, pose: buildTitle(el, tx)}; animEls.set(key, A); }
       const tr = trOf(p, FW, FH);
-      A.el.dataset.pid = p.id; A.el.style.zIndex = rowNum(p.row); A.el.style.transform = ((tr.tf || '') + ' ' + mv).trim(); A.el.style.clipPath = tr.clip || ''; A.el.style.transformOrigin = tr.origin || '';
+      A.el.dataset.pid = p.id; A.el.style.zIndex = rowNum(p.row); A.el.style.transform = ((tr.tf || '') + ' ' + mv).trim(); A.el.style.clipPath = tr.clip || ''; A.el.style.transformOrigin = tr.origin || ''; setMask(A.el, tr.mask);
       A.pose(t - a); return;
     }
     const op = clamp(Math.min((t - a) / 0.4, (a + tx.len - t) / 0.4), 0, 1);
     const tr = trOf(p, FW, FH), tf = ((tr.tf || '') + ' ' + mv).trim();
-    html += `<div class="t" data-pid="${p.id}" style="opacity:${op};z-index:${rowNum(p.row)}${tf ? ';transform:' + tf : ''}${tr.clip ? ';clip-path:' + tr.clip : ''}${tr.origin ? ';transform-origin:' + tr.origin : ''}">${textHTML(tx)}</div>`;
+    html += `<div class="t" data-pid="${p.id}" style="opacity:${op};z-index:${rowNum(p.row)}${tf ? ';transform:' + tf : ''}${tr.clip ? ';clip-path:' + tr.clip : ''}${tr.mask ? ';-webkit-mask-image:' + tr.mask + ';mask-image:' + tr.mask : ''}${tr.origin ? ';transform-origin:' + tr.origin : ''}">${textHTML(tx)}</div>`;
   });
   animEls.forEach((A, key) => { if (!liveAnim.has(key)) { A.el.remove(); animEls.delete(key); } });
   if (textPlain.innerHTML !== html) textPlain.innerHTML = html;
@@ -1737,11 +1757,16 @@ function renderFrame() {
 }
 // How a transition moves each side (a: the clip going out, b: the one coming in), for things laid on top of them.
 // W and H are the frame in the units of the layer it's used on. Same moves as the main picture in renderFrame.
+const setMask = (el, m) => { m = m || ''; if ((el.style.webkitMaskImage || '') !== m) { el.style.webkitMaskImage = m; el.style.maskImage = m; } };
 function transLook(kind, p) {
   if (kind === 'slideleft') return (s, W) => ({tf: `translateX(${r1(s === 'a' ? -p * W : (1 - p) * W)}px)`});
   if (kind === 'slideright') return (s, W) => ({tf: `translateX(${r1(s === 'a' ? p * W : -(1 - p) * W)}px)`});
   if (kind === 'zoom') return (s, W, H) => s === 'a' ? {tf: `scale(${1 + p * 0.6})`, origin: `${W / 2}px ${H / 2}px`} : {};
   if (kind === 'wipe') return (s, W, H) => s === 'b' ? {clip: `polygon(${r1((1 - p) * W)}px 0px,${W}px 0px,${W}px ${H}px,${r1((1 - p) * W)}px ${H}px)`} : {};
+  if (kind === 'wiperight') return (s, W, H) => s === 'b' ? {clip: `polygon(0px 0px,${r1(p * W)}px 0px,${r1(p * W)}px ${H}px,0px ${H}px)`} : {};
+  if (kind === 'wipeup') return (s, W, H) => s === 'b' ? {clip: `polygon(0px ${r1((1 - p) * H)}px,${W}px ${r1((1 - p) * H)}px,${W}px ${H}px,0px ${H}px)`} : {};
+  if (kind === 'wipedown') return (s, W, H) => s === 'b' ? {clip: `polygon(0px 0px,${W}px 0px,${W}px ${r1(p * H)}px,0px ${r1(p * H)}px)`} : {};
+  if (kind === 'smoothleft' || kind === 'smoothright') return s => s === 'b' ? {mask: softMask(p, kind === 'smoothright')} : {};
   if (kind === 'circle') return (s, W, H) => s === 'b' ? {clip: `circle(${r1(p * 0.75 * Math.sqrt((W * W + H * H) / 2))}px at ${W / 2}px ${H / 2}px)`} : {};
   return null;
 }
@@ -2049,7 +2074,7 @@ function renderSongPanel(el, it) {
     ${owner && sp.end >= total - 1e-6 ? field('End on its ending', `<input type="checkbox" data-send${owner.song_end ? ' checked' : ''}>${tip('The song starts partway in, so its real ending lands right as the video ends.')}`) : ''}
     ${field('Music here', slider('data-f="music"', it.music ?? 1, 1.5))}` + musicSect();
 }
-const resetMove = w => { if (w.style.transform) w.style.transform = ''; if (w.style.clipPath) w.style.clipPath = ''; if (w.style.filter) w.style.filter = ''; w._mv = ''; };
+const resetMove = w => { if (w.style.transform) w.style.transform = ''; if (w.style.clipPath) w.style.clipPath = ''; if (w.style.filter) w.style.filter = ''; if (w.style.webkitMaskImage) { w.style.webkitMaskImage = ''; w.style.maskImage = ''; } w._mv = ''; };
 // 2.0 movements on a whole photo or clip (engine.js itemPose: the same numbers the finished video uses)
 function itemMove(w, item, lt, opacity) {
   if (!item.moves || !item.moves.length || !window.itemPose) { w._mv = ''; return opacity; }

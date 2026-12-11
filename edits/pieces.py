@@ -150,7 +150,7 @@ def lower(proj, starts):
 # Where each item starts (seconds), the same rule as render.layout() and the editor's layout(): whole frames,
 # and transitions that mix two pictures overlap them. tests/pieces_test.py checks the three agree.
 FPS = 30
-OVERLAP = ("crossfade", "white", "slideleft", "slideright", "wipe", "zoom", "circle")
+OVERLAP = ("crossfade", "white", "slideleft", "slideright", "wipe", "wiperight", "wipeup", "wipedown", "smoothleft", "smoothright", "whip", "zoom", "circle")
 
 
 def starts_of(items):
