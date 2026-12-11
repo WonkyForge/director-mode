@@ -2483,7 +2483,7 @@ function showProjects(folder) {
   $('#pClose').hidden = !P;
   if (!pOpen) {
     $('#pTitle').textContent = 'My Projects';
-    $('#pGrid').innerHTML = tile('add', 'data-newproject title="Start a new project"', '+', 'New project', '&nbsp;') +
+    $('#pGrid').innerHTML = tile('add', 'data-newproject title="Make a new project: a folder that holds one or more videos"', '+', 'New project', 'A folder for one or more videos') +
       PROJECTS.map(p => tile(p.status === 'archived' ? 'archived' : '', `data-folder="${esc(p.folder)}"`,
         `<img src="${coverURL(p.folder)}" loading="lazy" alt="">` + (p.open ? '<span class="badge here">Open</span>' : p.status === 'archived' ? '<span class="badge">Archived</span>' : ''),
         p.title, `${p.videos.length} video${p.videos.length === 1 ? '' : 's'}${p.bytes ? ' · ' + fmtSize(p.bytes) : ''}`)).join('');
@@ -2498,7 +2498,7 @@ function showProjects(folder) {
     $('#pFoot').innerHTML = '<button data-reopen>Open this project (takes about 10 minutes)</button>';
     return;
   }
-  $('#pGrid').innerHTML = tile('add', 'data-newvideo title="Start a new video in this project"', '+', 'New video', '&nbsp;') +
+  $('#pGrid').innerHTML = tile('add', 'data-newvideo title="Start a new video in this project"', '+', 'New video', 'Add a video to this folder') +
     p.videos.map(v => tile('', `data-video="${esc(v.name)}"`,
       `<img src="${coverURL(p.folder, v.name)}" loading="lazy" alt="">` + (p.open && v.name === NAME ? '<span class="badge here">Open</span>' : ''), v.title, '&nbsp;')).join('');
   $('#pFoot').innerHTML = `<button data-finder>Show in Finder</button><button data-archive title="Make this project small to keep. You can open it again later.">Done with this project${p.bytes ? ' (' + fmtSize(p.bytes) + ')' : ''}</button>`;
@@ -2538,7 +2538,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#projModal').hi
 $('#pGrid').onclick = async e => {
   const t = e.target.closest('.tile'); if (!t) return;
   if ('newproject' in t.dataset) {
-    const title = prompt('Name your new project:');
+    const title = prompt('Name your new project (a folder for one or more videos):');
     if (!title || !title.trim()) return;
     const r = await fetch('/api/new-project?title=' + encodeURIComponent(title.trim()), {method: 'POST'}).then(r => r.json());
     if (r.ok) location.href = '/';
