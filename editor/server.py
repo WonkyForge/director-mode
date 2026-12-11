@@ -268,6 +268,8 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/chat":
                 f = KEEP / f"chat_{q.get('name', ['video1'])[0]}.json"
                 return self.send_json(json.loads(f.read_text()).get("log", []) if f.exists() else [])
+            if p == "/api/beats":  # a song's speed and beat times (from the song listener), for Snap to beat
+                return self.send_json(song_beats(q.get("song", [""])[0]))
             if p == "/api/songs":
                 import build as B
                 import os
@@ -657,6 +659,16 @@ def song_feel():
         notes, base = listen.load_notes(), listen.baseline()
         return {name: listen.short(n, base) for name, n in notes.items() if "feel" in n}
     except Exception:  # noqa: BLE001  (no notes yet, or a half-written file: just show no descriptions)
+        return {}
+
+
+def song_beats(name):
+    """Beat times of one song from the song listener's notes ({} if it hasn't listened to that song yet)."""
+    try:
+        import listen
+        n = listen.load_notes().get(name) or {}
+        return {"tempo": n.get("tempo"), "beats": n.get("beats") or []}
+    except Exception:  # noqa: BLE001
         return {}
 
 

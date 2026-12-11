@@ -1,10 +1,11 @@
 :root{
   --bg:#15171b; --panel:#1d2026; --panel2:#252931; --line:#323743; --text:#e8eaee; --muted:#9aa1ad;
   --accent:#FFD23F; --blue:#4a8cff; --clip:#2f5d9e; --photo:#3d7a5a; --over:#7a4fa8; --words:#b8901a; --music:#3a7f86;
-  --green:#22d36b; --red:#ff4d4d;
+  --green:#22d36b; --red:#ff4d4d; --sound:#5a6474; --ui:#e8eaee;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.35 Inter,system-ui,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column}
 button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
 button:hover{border-color:#556}
 button.primary{background:var(--accent);color:#111;border-color:var(--accent);font-weight:700}
@@ -13,14 +14,14 @@ input,select,textarea{font:inherit;color:var(--text);background:#111317;border:1
 input[type=number]{width:72px}
 .sep{display:inline-block;width:1px;height:20px;background:var(--line);margin:0 6px;vertical-align:middle}
 .grow{flex:1}
-header{height:46px;display:flex;align-items:center;gap:16px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+header{height:46px;flex:none;display:flex;align-items:center;gap:16px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
 .brand{font-weight:800;white-space:nowrap}
 .brand span{font-weight:400;color:var(--muted);margin-left:8px}
 .tools{display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end}
 #status{color:var(--muted);min-width:150px;text-align:right}
 
-main{display:flex;height:calc(100% - 46px - 350px - 42px)}
-#library{width:300px;min-width:240px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
+main{display:flex;flex:1;min-height:0}
+#library{width:300px;min-width:240px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel);transition:width .15s}
 .tabs{display:flex;gap:4px;padding:8px}
 .tabs button{flex:1}
 #search{margin:0 8px 6px}
@@ -67,7 +68,7 @@ main{display:flex;height:calc(100% - 46px - 350px - 42px)}
 .note{color:var(--muted);font-size:12px}
 textarea{width:100%;min-height:110px;resize:vertical}
 
-#timelineWrap{height:350px;border-top:1px solid var(--line);display:flex;background:var(--panel)}
+#timelineWrap{height:350px;flex:none;border-top:1px solid var(--line);display:flex;background:var(--panel)}
 #rowLabels{width:64px;flex:none;border-right:1px solid var(--line)}
 .rl{height:44px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;border-bottom:1px solid #252932}
 .rl.ruler-l{height:24px}
@@ -287,10 +288,9 @@ button.big{width:100%;padding:9px;font-size:14px;margin:4px 0 2px}
 #readyCover[hidden]{display:none}
 #readyCover div{background:var(--panel);border:1px solid var(--accent);padding:22px 28px;border-radius:10px;max-width:460px;text-align:center;display:flex;flex-direction:column;gap:8px;font-size:14px}
 #readyCover small{color:var(--muted)}
-#projName:not(:empty)::after{content:"  ›";color:var(--muted)}
 
 /* Toolbar above the timeline: the tools live where the work happens (2026-12-04) */
-#toolbar{height:42px;display:flex;align-items:center;gap:5px;padding:0 10px;border-top:1px solid var(--line);background:var(--panel)}
+#toolbar{height:42px;flex:none;display:flex;align-items:center;gap:5px;padding:0 10px;border-top:1px solid var(--line);background:var(--panel)}
 #toolbar button{padding:4px 9px;font-size:12px}
 .tbgroup{display:flex;align-items:center;gap:5px}
 .ib{min-width:30px;text-align:center}
@@ -455,3 +455,174 @@ header #updBtn:hover{background:#3a3214}
 #updPop .note{color:var(--muted);font-size:12px}
 #updPop [data-copy]{font-size:11.5px;padding:2px 8px;margin-left:4px}
 #updPop .end{text-align:right;margin-top:8px}
+
+/* =====  2.0 look (Stage 1, 2026-12-10): copied from the mockup option-d-real  ===== */
+:root{--words:#3b78d8;--photo:#cfd3da}
+/* top bar: a folder path, like Google Docs */
+.crumbs{display:flex;align-items:center;gap:6px;min-width:0}
+.crumbs i{font-style:normal;color:var(--muted)}
+.crumbs button{white-space:nowrap;font-weight:400;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.crumbs button:empty,.crumbs button:empty + i{display:none}
+.crumbs .here{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+/* the shelf runs the full height; the timeline starts where the shelf ends */
+#app{display:flex;flex:1;min-height:0}
+#work{flex:1;display:flex;flex-direction:column;min-width:0}
+.tabs{padding:8px 8px 12px}
+.tabs button{padding:5px 4px}
+.tabs button.on{background:#3a4150;border-color:#6b7385;color:#fff}
+#fxTop{display:flex;align-items:center;gap:4px;padding:0 8px 6px}
+.addOwn{font-size:11.5px;padding:3px 9px}
+#library.fx #addBtn,#library.fx #search{display:none}
+.iconBtn{width:24px;height:24px;padding:0;border-radius:50%;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.iconBtn:hover,.iconBtn.on{color:var(--text);border-color:#6b7385;background:#252931}
+#infoBtn{font:italic 700 13px Georgia,serif}
+#infoPop{margin:0 8px 8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--muted);font-size:12px;line-height:1.45}
+#infoPop[hidden]{display:none}
+#infoPop b{color:var(--text)}
+#infoPop ul.ways{margin:6px 0 0;padding-left:16px}
+#infoPop ul.ways li{margin:3px 0}
+.askHint{display:block;width:100%;text-align:left;border:1px dashed var(--line);background:transparent;color:var(--muted);margin-top:8px;font-size:12px}
+.askHint:hover{border-color:#6b7385;color:var(--text)}
+.askHint b{color:var(--text)}
+body.wideShelf #library{width:600px}
+body.wideShelf #libGrid:not(.music){grid-template-columns:repeat(4,1fr)}
+body.wideShelf #gtabs{grid-template-columns:repeat(5,1fr)}
+/* Effects: the kinds, then what's in each */
+#gtabs{display:none;grid-template-columns:repeat(3,1fr);gap:4px;padding:0 8px 8px}
+#library.fx #gtabs{display:grid}
+#gtabs button{display:flex;align-items:center;gap:5px;padding:4px 6px;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#gtabs button i{font-style:normal;width:17px;text-align:center;color:var(--muted);flex:none;font-weight:800;font-size:12px}
+#gtabs button.on{background:#3a4150;color:#fff;border-color:#6b7385;font-weight:600}
+#gtabs button.on i{color:#fff}
+#gtabs button.soon{color:#7d8491}
+.fxt{position:relative;border-radius:7px;overflow:hidden;background:#0c0d10;border:2px solid var(--line);cursor:pointer;user-select:none;text-align:left;padding:0;display:flex;flex-direction:column}
+.fxt:hover{border-color:#8a91a0}
+.fxt .fpv{aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;background:#171a20 center/cover no-repeat;font-size:22px;color:#cfd3da;overflow:hidden;position:relative}
+.fxt .fpv span{font:400 15px/1 Anton,Impact,sans-serif;letter-spacing:.02em;color:#fff;text-shadow:0 1px 6px #000;text-align:center;padding:0 6px}
+.fxt .fname{padding:4px 7px;font-weight:700;font-size:11.5px;background:var(--panel2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fxt .fname small{display:block;font-weight:400;color:var(--muted);font-size:10px}
+.fxt.on{border-color:var(--ui)}
+.fxSoon{grid-column:1/-1;color:var(--muted);font-size:12px;line-height:1.5;padding:8px 4px}
+.fxSoon b{color:var(--text)}
+.spHead{grid-column:1/-1;color:var(--muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin:4px 2px 0}
+/* Find more links (fold-open, top of each tab) */
+.moreLinks{grid-column:1/-1;margin:0 0 4px;padding:8px 10px;border-radius:8px;background:#181a1f;border:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.moreLinks summary{font-size:12px;font-weight:600;cursor:pointer;list-style:none;user-select:none}
+.moreLinks summary::-webkit-details-marker{display:none}
+.moreLinks summary::before{content:"›";display:inline-block;width:14px;color:var(--muted);transition:transform .12s;font-size:15px}
+.moreLinks[open] summary::before{transform:rotate(90deg)}
+.moreLinks > small{color:var(--muted);font-size:11px;margin:4px 0}
+.moreLinks .ml{margin-top:5px;padding:6px 8px;border-radius:6px;background:#22252c}
+.moreLinks .ml > a{display:block;text-decoration:none;color:inherit}
+.moreLinks .ml > a span{font-weight:600;font-size:12px}
+.moreLinks .ml > a:hover span{text-decoration:underline}
+.moreLinks .ml small{display:block;color:var(--muted);font-size:11px}
+.moreLinks .favs{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.moreLinks .favs a{font-size:11px;padding:1px 7px;border-radius:10px;background:#15171b;border:1px solid var(--line);color:#cfd3da;text-decoration:none}
+.moreLinks .favs a:hover{border-color:#8a91a0;color:#fff}
+/* calmer shelf colors */
+.lib:hover,.song:hover{border-color:#8a91a0}
+.lib.used::after{background:#cfd3da}
+.song .nm small.feel{color:#cfd3da}
+.song.inuse .nm b::after{color:#cfd3da}
+#library.dropfiles{outline-color:#cfd3da}
+
+/* Ask Claude: one thin bar under the preview, with the chat above it when there is one */
+#viewerWrap{padding:10px 10px 8px}
+#dock{flex:none;margin:8px auto 0;width:min(720px,100%);display:flex;align-items:center;gap:4px;background:#111317;border:1px solid var(--line);border-radius:22px;padding:4px 4px 4px 16px}
+#dock:focus-within{border-color:#4a505c}
+#dock.live{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+#chatShow{margin-left:-10px}
+.inW{position:relative;flex:1;min-width:0;display:flex;align-items:center;min-height:30px}
+#chatIn{width:100%;background:transparent;border:none;outline:none;padding:6px 0;font-size:13px;resize:none;min-height:0;height:20px;max-height:120px;line-height:20px;box-sizing:content-box;overflow-y:auto}
+#chatIn.live{border:none;box-shadow:none}
+#ph{position:absolute;inset:0;display:flex;align-items:center;gap:12px;pointer-events:none;color:#7d8491;white-space:nowrap;overflow:hidden;font-size:13px}
+#ph[hidden]{display:none}
+#ph > span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#ph .try{color:#636a76;flex:none}
+#phTry{display:inline-block;color:#9aa1ad;font-weight:500;transition:transform .3s,opacity .3s}
+#phTry.out{transform:translateY(-8px);opacity:0}
+.mic{width:32px;height:32px;border:none;border-radius:50%}
+#chatMic.rec{background:var(--red);color:#fff}
+#chatMic.writing{opacity:.5}
+#chatSend{border-radius:18px;padding:6px 14px;white-space:nowrap}
+#chatSend:disabled{opacity:.6}
+#chatBox{position:absolute;left:50%;transform:translateX(-50%);bottom:6px;top:auto;right:auto;width:min(720px,calc(100% - 12px));height:auto;max-height:min(380px,70%);background:rgba(29,32,38,.97);border:1px solid var(--line);border-radius:12px;z-index:25;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#chatBox:not([hidden]){animation:chatUp .18s ease-out}
+@keyframes chatUp{from{transform:translate(-50%,10px);opacity:0}to{transform:translateX(-50%);opacity:1}}
+#chatBox .chead{padding:6px 8px 6px 12px;border-bottom:1px solid var(--line)}
+#chatBox .chead b{font-size:12px;color:var(--muted);font-weight:600}
+#chatLog{min-height:40px}
+.msg.claude{background:#2a2d34}
+.msg.claude b{color:#fff}
+
+/* Toolbar: beat and video shape */
+#beatBtn{font-size:14px;position:relative}
+#beatBtn.open,#shapeBtn.open{background:#3a4150;color:#fff;border-color:#6b7385}
+#beatBtn.snapon::after{content:"";position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:#cfd3da}
+#shapeBtn{display:inline-flex;align-items:center;gap:6px}
+.shIc{display:inline-block;border:1.5px solid currentColor;border-radius:2px;flex:none}
+.shIc.wide{width:16px;height:9px}.shIc.tall{width:9px;height:15px}.shIc.square{width:12px;height:12px}
+#shapePop{position:fixed;z-index:130;display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 14px 44px rgba(0,0,0,.7)}
+#shapePop[hidden]{display:none}
+#shapePop button{display:flex;flex-direction:column;align-items:center;gap:6px;width:112px;padding:10px 6px;background:#15171b}
+#shapePop button.on{background:#3a4150;border-color:#8a91a0}
+#shapePop button .shIc{transform:scale(1.8);margin:8px 0}
+#shapePop small{color:var(--muted);font-size:10.5px;text-align:center;line-height:1.3}
+#shapePop .shNote{position:absolute;left:8px;right:8px;top:100%;margin-top:4px}
+#beatPop{position:fixed;z-index:130;width:380px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;box-shadow:0 14px 44px rgba(0,0,0,.7)}
+#beatPop[hidden]{display:none}
+#beatPop .phead{display:flex;align-items:center;gap:8px;padding:0 0 6px}
+#beatPop .phead b{font-size:13px}
+#beatPop .field > label{width:96px}
+#beatPop .ibtns{display:flex;gap:6px;margin-top:6px}
+#beatPop .bnote{margin:2px 0 8px 104px}
+#beatTicks{position:absolute;left:0;right:0;pointer-events:none;z-index:4}
+#beatTicks i{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.28)}
+#beatTicks i.big{background:rgba(255,255,255,.6)}
+
+/* switches for on and off */
+.switch{position:relative;width:34px;height:20px;padding:0;border-radius:10px;background:#2b2f38;border:1px solid var(--line);flex:none;cursor:pointer}
+.switch::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#9aa1ad;transition:left .12s}
+.switch.on{background:#cfd3da;border-color:#cfd3da}
+.switch.on::after{left:16px;background:#15171b}
+
+/* yellow only where we want your eye: Ask Claude and Make the video */
+input[type=range]{accent-color:#cfd3da}
+.card.sel,.blk.sel,.mblk.sel{border-color:var(--ui);box-shadow:0 0 0 1px var(--ui)}
+.blk .h:hover,.mblk .h:hover{background:var(--ui)}
+.blk.word{color:#fff}
+#rowMusic .songspan.sel{border-color:var(--ui);background:rgba(255,255,255,.08)}
+#dropMark,#snapLine{background:#fff;box-shadow:0 0 8px #fff}
+.row.dropok{background:rgba(255,255,255,.07)}
+.dot{background:#cfd3da}
+.tile:hover .pic{border-color:#8a91a0}
+.rl{gap:6px;justify-content:flex-start;padding-left:10px}
+.rl .dotc{width:8px;height:8px;border-radius:2px;flex:none}
+#rowLabels{width:86px}
+
+/* side panel: icon, name and a red trash can on top; "Claude added this" at the bottom */
+#inspector .ihead{display:flex;align-items:center;gap:8px;min-height:32px}
+#inspector .ihead .ic{font-size:15px;flex:none;width:20px;text-align:center}
+#inspector .ihead h3{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trash{background:transparent;border:none;color:#ff5a5a;padding:4px;display:inline-flex;border-radius:6px;flex:none}
+.trash:hover{background:#3a1f22}
+.card .trash{padding:2px}
+.byClaude{margin-top:18px;color:var(--muted);font-size:11.5px}
+.field select{flex:1;min-width:0}
+
+/* tall pictures sit on a blurred copy, the same blur and darkness as the finished video (match test) */
+/* photos: render.py blurs a 2x canvas with boxblur 60 (about 25 px of the frame); still clips: boxblur 40 on the frame (about 33 px) */
+.pcanvas .bg{filter:blur(calc(24.7px * var(--k, .5))) url(#bgDarken);inset:-8%}
+.pcanvas canvas.bgv{position:absolute;left:-8%;top:-8%;width:116%;height:116%;filter:blur(calc(var(--bb, 33px) * var(--k, .5))) url(#bgDarken);display:none}
+/* on/off settings in the side panel are switches */
+#inspector input[type=checkbox]{-webkit-appearance:none;appearance:none;position:relative;width:34px;height:20px;margin:0;border-radius:10px;background:#2b2f38;border:1px solid var(--line);flex:none;cursor:pointer;padding:0}
+#inspector input[type=checkbox]::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#9aa1ad;transition:left .12s}
+#inspector input[type=checkbox]:checked{background:#cfd3da;border-color:#cfd3da}
+#inspector input[type=checkbox]:checked::after{left:16px;background:#15171b}
+.card .row2 select{flex:1;min-width:0}
+/* the chat floats above the bar; with the first-draft steps showing, it sits on the right */
+#chatBox{z-index:40}
+body.steps #chatBox{left:auto;right:6px;transform:none;top:6px;bottom:6px;width:min(400px,46%);max-height:none;animation:none}
+.iconBtn[hidden],.fxt[hidden]{display:none}
+#libGrid.music{grid-template-columns:minmax(0,1fr)}

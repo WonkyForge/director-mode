@@ -113,8 +113,28 @@ async function load() {
 }
 // Wide / Tall / Square buttons under the picture. Tall and Square are separate copies of the video
 // (the Wide one stays as it is). Switching opens the copy, making it first if needed.
-$('#shapeBar').onclick = async e => {
-  const b = e.target.closest('button'); if (!b || !P || b.dataset.shape === shapeOf()) return;
+// The Video shape button (beside ♪) opens a small chooser.
+const SHAPE_USE = {wide: 'YouTube, TV', tall: 'Phone, Reels, Stories', square: 'Facebook, Instagram posts'};
+const shapeIc = s => `<i class="shIc ${s}"></i>`;
+let shapeOpen = false;
+function renderShapeBtn() {
+  const sh = shapeOf(), b = $('#shapeBtn'), pop = $('#shapePop');
+  b.innerHTML = shapeIc(sh) + SHAPES[sh].name; b.classList.toggle('open', shapeOpen);
+  if (!shapeOpen) { pop.hidden = true; return; }
+  pop.innerHTML = Object.keys(SHAPES).map(k => `<button data-shape="${k}" class="${k === sh ? 'on' : ''}">${shapeIc(k)}<b>${SHAPES[k].name}</b><small>${SHAPE_USE[k]}</small></button>`).join('');
+  pop.title = 'Tall and Square make their own copy of this video; Claude fixes the framing.';
+  pop.hidden = false;
+  const r = b.getBoundingClientRect(); pop.style.left = Math.max(8, r.left - 20) + 'px'; pop.style.top = (r.top - pop.offsetHeight - 10) + 'px';
+}
+$('#shapeBtn').onclick = e => { e.stopPropagation(); shapeOpen = !shapeOpen; beatOpen = false; renderBeat(); renderShapeBtn(); };
+addEventListener('pointerdown', e => {
+  if (shapeOpen && !e.target.closest('#shapePop, #shapeBtn')) { shapeOpen = false; renderShapeBtn(); }
+  if (beatOpen && !e.target.closest('#beatPop, #beatBtn')) { beatOpen = false; renderBeat(); }
+});
+$('#shapePop').onclick = async e => {
+  const b = e.target.closest('button'); if (!b || !P) return;
+  shapeOpen = false; renderShapeBtn();
+  if (b.dataset.shape === shapeOf()) return;
   if (claudeBusy) return status('Claude is still working. Try again in a moment.');
   await flushSave();
   const r = await fetch(`/api/shape-copy?name=${NAME}&shape=${b.dataset.shape}`, {method: 'POST'}).then(r => r.json()).catch(() => ({}));
@@ -302,18 +322,18 @@ function dragPiece(e, mb) {
 function renderPiecePanel(el) {
   const c = MC() && MC().find(x => x.id === sel.mid); if (!c) { sel = null; return renderProjectPanel(el); }
   const d = SONGDUR[c.song];
-  el.innerHTML = head('♪ ' + songShort(c.song), 'Drag the piece to move it, or up and down to switch rows. Drag its ends to trim, the white dots to fade, and the line up or down for volume. Drop songs from the Music tab onto either Music row.') +
+  el.innerHTML = head(songShort(c.song), 'Drag the piece to move it, or up and down to switch rows. Drag its ends to trim, the white dots to fade, and the line up or down for volume. Drop songs from the Music tab onto either Music row.', '♪', 'mclip') +
     `<div class="sub">${fmt(c.start)} to ${fmt(c.start + c.len)}</div>
     ${field('Song', `<select data-mc="song">${songOptions(c.song, '(pick a song)')}</select>`)}
     ${field('Volume', slider('data-mc="vol"', c.vol ?? 1, 2))}
     ${field('Fade in', `<input type="number" step="0.1" min="0" data-mc="fin" value="${c.fin || 0}"> s`)}
     ${field('Fade out', `<input type="number" step="0.1" min="0" data-mc="fout" value="${c.fout || 0}"> s`)}
-    <div class="pair"><button id="pEnd" title="Slides the song so its own ending lands right where this piece ends">End on the song's ending</button><button id="pDel">Remove</button></div>` +
+    <div class="pair"><button id="pEnd" title="Slides the song so its own ending lands right where this piece ends">End on the song's ending</button></div>` +
     sect('timing', 'Exact timing',
       field('Starts at', `<input type="number" step="0.1" min="0" data-mc="start" value="${c.start}"> s`) +
       field('How long', `<input type="number" step="0.1" min="0.5" data-mc="len" value="${c.len}"> s`) +
       field('Into the song', `<input type="number" step="0.1" min="0" data-mc="in" value="${c.in || 0}"> s${d ? ` <span class="note">of ${d.toFixed(1)}</span>` : ''}`)) +
-    musicSect();
+    musicSect() + byClaude(c);
 }
 const songShort = n => (n || '').split('/').pop().replace(/\.[^.]+$/, '').replace(/[-_]?VideoHeroMusic\d+/, '').replace(/_/g, ' ');
 function songOptions(cur, none) {
@@ -324,12 +344,12 @@ function songOptions(cur, none) {
 /* ---------- undo / save ----------
    One undo list for you and Claude. Each step remembers who made it and what the video looked like
    before, so the History list can say "Claude shortened clip 4" or "You moved a photo". */
-function snapshot() { return JSON.stringify({items: P.items, music: P.music, notes: P.notes, brief: P.brief}, (k, v) => k.startsWith('_') ? undefined : v); }
+function snapshot() { return JSON.stringify({items: P.items, music: P.music, notes: P.notes, brief: P.brief, beat: P.beat}, (k, v) => k.startsWith('_') ? undefined : v); }
 function pushUndo(who = 'you', tag = null) {
   const top = undo[undo.length - 1], now = snapshot();
   if (top && top.snap === now && !top.label) undo.pop();  // the last step turned out to change nothing
   undo.push({snap: snapshot(), who, tag, at: Date.now()}); if (undo.length > 200) undo.shift(); redo = []; renderHistory(); }
-function restore(s) { const o = JSON.parse(s); P.items = o.items; P.music = o.music; P.notes = o.notes; P.brief = o.brief; refresh(); }
+function restore(s) { const o = JSON.parse(s); P.items = o.items; P.music = o.music; P.notes = o.notes; P.brief = o.brief; if (o.beat) P.beat = o.beat; else delete P.beat; refresh(); }
 function doUndo() {
   if (!undo.length || claudeBusy) return;
   const label = labelOf(undo.length - 1), e = undo.pop(); redo.push({...e, label, snap: snapshot()}); restore(e.snap);
@@ -436,7 +456,7 @@ function applyOutside(proj, mine = null) {
     const merged = mergeEdits(base, mine, JSON.parse(JSON.stringify(fresh)));
     const m = JSON.stringify({items: merged.items, music: merged.music, notes: merged.notes, brief: merged.brief});
     if (m !== snapshot()) {
-      pushUndo('you'); P.items = merged.items; P.music = merged.music; P.notes = merged.notes; P.brief = merged.brief;
+      pushUndo('you'); P.items = merged.items; P.music = merged.music; P.notes = merged.notes; P.brief = merged.brief; if (merged.beat) P.beat = merged.beat; else delete P.beat;
       if (sel && !findItem(sel.id)) sel = null;
       refresh(); renderInspector();
       status('You and Claude changed the video at the same moment. Both changes are kept.');
@@ -552,11 +572,52 @@ function refresh() {
 function commit(fn) { pushUndo(); fn(); refresh(); }
 
 /* ---------- library ---------- */
+// The help for each tab, behind the i button (2.0: no always-on hint lines)
 const HINTS = {
-  videos: 'Drag a video onto the timeline to add it. Double-click to watch the whole thing. Drop your own videos, photos or music here to add them.',
+  videos: 'Drag a video onto the timeline to add it. Double-click to watch the whole thing.',
   photos: 'Drag a photo onto the timeline. Drop it on the Over row to show it on top of a clip. LIVE means it has a moving Live Photo clip.',
-  music: '▶ to listen. Drag a song onto the Music row where it should start, or click a spot on the Music row and press Use. Drop your own songs here to add them.',
+  music: '<b>Music</b>: ▶ to listen. Drag a song onto a Music row where it should start, or click a spot on the Music row and press Use. Drop your own songs here to add them.',
 };
+const WAYS_IN = `<div><b>Ways to bring in your photos and videos</b></div><ul class="ways">
+  <li><b>Ask Claude</b> (easiest). Say where they are, like "use the photos in my Lake Trip folder on the Desktop."</li>
+  <li><b>Drag them in</b> from Finder or your desktop, right onto this shelf.</li>
+  <li><b>Pick a folder.</b> <button class="link" data-pick-folder>Choose a folder…</button> Claude copies everything in it.</li>
+  <li><b>Apple Photos.</b> Open the album in the Photos app, select the pictures (⌘A), and drag them onto this shelf.</li>
+  <li><b>Google Photos.</b> Open the album at <a href="https://photos.google.com" target="_blank" rel="noopener">photos.google.com</a>, click ⋮ then Download all, unzip it, and drag the folder in (or ask Claude to use it).</li></ul>`;
+// Where to get more (each site's own rules apply; the notes say what to watch for)
+const LINKS = {
+  videos: ['Find more free videos', 'Download a clip you like, then drag it in here.', [
+    ['Pexels Videos', 'https://www.pexels.com/videos/', 'Free, no credit needed. Great family and nature clips.'],
+    ['Pixabay Videos', 'https://pixabay.com/videos/', 'Free, no credit needed.'],
+    ['Mixkit', 'https://mixkit.co/free-stock-video/', 'Free, polished short clips.'],
+    ['Coverr', 'https://coverr.co/', 'Free clips made for backgrounds.']]],
+  photos: ['Find more free photos', 'Download a photo you like, then drag it in here.', [
+    ['Pexels', 'https://www.pexels.com/', 'Free, no credit needed.'],
+    ['Unsplash', 'https://unsplash.com/', 'Free, beautiful photos.'],
+    ['Pixabay', 'https://pixabay.com/images/', 'Free photos and drawings.'],
+    ['Wikimedia Commons', 'https://commons.wikimedia.org/', 'Places, history and more. Check each license.']]],
+  music: ['Find more free music', 'Download a song you like, then drag it into this list.', [
+    ['Pixabay Music', 'https://pixabay.com/music/', 'Free, no credit needed. Try Acoustic, Folk and Cinematic.'],
+    ['YouTube Audio Library', 'https://studio.youtube.com/channel/UC/music', 'Free with a YouTube sign-in. Some songs ask for credit.'],
+    ['Uppbeat', 'https://uppbeat.io/', 'Polished songs. Free account, a few downloads a month.'],
+    ['Free Music Archive', 'https://freemusicarchive.org/genre/Instrumental/', 'Real bands and players. Check each song\'s license.'],
+    ['Musopen', 'https://musopen.org/music/', 'Real orchestras and pianists playing classical music.']]],
+  sounds: ['Find more free sounds', 'Download a sound you like. (The Sound row for them comes in a later 2.0 step.)', [
+    ['Pixabay sound effects', 'https://pixabay.com/sound-effects/', 'Huge free library. Some favorites:', [
+      ['Whoosh', 'https://pixabay.com/sound-effects/film-special-effects-woosh-230554/'], ['Funny swish', 'https://pixabay.com/sound-effects/film-special-effects-funny-swish-101878/'],
+      ['Boom', 'https://pixabay.com/sound-effects/film-special-effects-boom-impact-645942/'], ['Laugh track', 'https://pixabay.com/sound-effects/people-90s-sitcom-laugh-track-353985/'],
+      ['Record scratch', 'https://pixabay.com/sound-effects/film-special-effects-record-scratch-108233/'], ['Crowd cheer', 'https://pixabay.com/sound-effects/people-crowd-cheer-and-applause-406644/'],
+      ['Camera shutter', 'https://pixabay.com/sound-effects/technology-camera-shutter-6305/'], ['Ding', 'https://pixabay.com/sound-effects/film-special-effects-ding-101492/']]],
+    ['Freesound', 'https://freesound.org/', 'Real recordings by people everywhere. Check each license.'],
+    ['Mixkit', 'https://mixkit.co/free-sound-effects/', 'Free, clean sound effects.'],
+    ['ZapSplat', 'https://www.zapsplat.com/', 'Free with an account.']]],
+};
+let moreOpen = '';
+function moreLinks(kind) {
+  const L = LINKS[kind]; if (!L) return '';
+  return `<details class="moreLinks"${moreOpen === kind ? ' open' : ''} data-more="${kind}"><summary>${L[0]}</summary><small>${L[1]}</small>${L[2].map(([n, u, t, sub]) => `<div class="ml"><a href="${u}" target="_blank" rel="noopener"><span>${n} ↗</span><small>${t}</small></a>${sub ? `<span class="favs">${sub.map(([a, b]) => `<a href="${b}" target="_blank" rel="noopener">${a}</a>`).join('')}</span>` : ''}</div>`).join('')}</details>`;
+}
+$('#libGrid').addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.moreLinks')) moreOpen = d.open ? d.dataset.more : (moreOpen === d.dataset.more ? '' : moreOpen); }, true);
 const libAudio = new Audio(); let libPlaying = null;
 libAudio.onended = () => { libPlaying = null; renderLibrary(); };
 function usedSongs() { return new Set(MC() ? MC().map(c => c.song) : songSpans().map(s => s.name)); }
@@ -564,7 +625,7 @@ function renderMusicLib(q) {
   const used = usedSongs(), grid = $('#libGrid');
   const feel = SONGS.feel || {};  // a few words per song from the song listener
   const list = SONGS.library.filter(n => !q || n.toLowerCase().includes(q) || (feel[n] || '').toLowerCase().includes(q));
-  grid.innerHTML = moreMusic() + (list.map(n => {
+  grid.innerHTML = moreLinks('music') + (list.map(n => {
     const folder = n.includes('/') ? n.split('/').slice(0, -1).join(' / ') : 'Music for Videos';
     return `<div class="song${libPlaying === n ? ' playing' : ''}${used.has(n) ? ' inuse' : ''}" draggable="true" data-songname="${esc(n)}" title="${esc(n)}">
       <button class="mini" data-listen>${libPlaying === n ? '❚❚' : '▶'}</button>
@@ -572,16 +633,6 @@ function renderMusicLib(q) {
       <button class="mini" data-usesong>Use</button></div>`;
   }).join('') || '<div class="note">No songs match.</div>');
 }
-let moreOpen = false;
-// Where to get more free songs. Each site's own rules apply; the notes say what to watch for.
-const moreMusic = () => `<details class="moremusic"${moreOpen ? ' open' : ''} ontoggle="moreOpen=this.open"><summary>🎵 Find more free music</summary>
-  <small>Download a song you like, then drag it into this list.</small>
-  ${[['Pixabay Music', 'https://pixabay.com/music/', 'Free, no credit needed. Try Acoustic, Folk and Cinematic.'],
-     ['YouTube Audio Library', 'https://studio.youtube.com/channel/UC/music', 'Free with a YouTube sign-in. Some songs ask for credit.'],
-     ['Uppbeat', 'https://uppbeat.io/', 'Polished songs. Free account, a few downloads a month.'],
-     ['Free Music Archive', 'https://freemusicarchive.org/genre/Instrumental/', 'Real bands and players. Check each song\'s license.'],
-     ['Musopen', 'https://musopen.org/music/', 'Real orchestras and pianists playing classical music.']]
-    .map(([n, u, t]) => `<a href="${u}" target="_blank" rel="noopener"><span>${n} ↗</span><small>${t}</small></a>`).join('')}</details>`;
 // put a song in: where the music row was clicked, at the selected clip, or as the opening song
 function useSong(name) {
   if (MC()) {
@@ -603,15 +654,93 @@ function useSong(name) {
 }
 function renderLibrary() {
   const q = $('#search').value.trim().toLowerCase();
-  $('#libInfo').dataset.tip = HINTS[libTab];
+  $('#library').classList.toggle('fx', libTab === 'effects');
+  $('#addBtn').textContent = libTab === 'music' ? '+ Add songs' : '+ Add photos and videos';
   $('#libGrid').classList.toggle('music', libTab === 'music');
+  renderInfo();
+  if (libTab === 'effects') return renderEffects();
   if (libTab === 'music') return renderMusicLib(q);
   const list = (libTab === 'videos' ? LIB.videos : LIB.photos)
     .filter(x => !q || (x.name + ' ' + (x.when || '') + ' ' + (x.words || '')).toLowerCase().includes(q));
   const grid = $('#libGrid');
-  grid.innerHTML = list.map(x => `<div class="lib${x.ok === false ? ' bad' : ''}" draggable="true" data-name="${esc(x.name)}" title="${esc(x.name + '  ' + (x.when || '') + (x.words ? '\n“' + x.words + '…”' : '') + (isPhoto(x.name) ? '\nDouble-click to add after the selected clip' : '\nDouble-click to watch the whole video'))}">
+  grid.innerHTML = moreLinks(libTab) + list.map(x => `<div class="lib${x.ok === false ? ' bad' : ''}" draggable="true" data-name="${esc(x.name)}" title="${esc(x.name + '  ' + (x.when || '') + (x.words ? '\n“' + x.words + '…”' : '') + (isPhoto(x.name) ? '\nDouble-click to add after the selected clip' : '\nDouble-click to watch the whole video'))}">
       <img loading="lazy" src="${thumbURL(x.name)}" alt="">${LIVE[x.name] ? '<span class="livetag">LIVE</span>' : ''}<div class="cap"><span>${esc(x.when || x.name)}</span><span>${x.dur ? fmtShort(x.dur) : ''}</span></div></div>`).join('');
   markUsed();
+}
+// The i button: how this tab works, and what to ask Claude
+let infoOpen = false;
+function renderInfo() {
+  const p = $('#infoPop'); $('#infoBtn').classList.toggle('on', infoOpen);
+  if (!infoOpen) { p.hidden = true; return; }
+  if (libTab === 'effects') {
+    const k = FX_KINDS.find(x => x.id === fxTab);
+    p.innerHTML = `<div>${k.hint}</div><button class="askHint" data-ask="${esc(k.ask)}">Or just ask Claude: <b>"${esc(k.ask)}"</b></button>`;
+  } else p.innerHTML = libTab === 'music' ? `<div>${HINTS.music}</div><button class="askHint" data-ask="find a happy song for this video">Or just ask Claude: <b>"find a happy song for this video"</b></button>`
+    : `<div>${HINTS[libTab]}</div><div style="margin-top:8px">${WAYS_IN}</div>`;
+  p.hidden = false;
+}
+$('#infoBtn').onclick = () => { infoOpen = !infoOpen; renderInfo(); };
+$('#infoPop').addEventListener('click', e => {
+  const a = e.target.closest('[data-ask]'); if (a) { $('#chatIn').value = a.dataset.ask; syncPh(); $('#chatIn').focus(); return; }
+  if (e.target.closest('[data-pick-folder]')) pickFolder();
+});
+$('#addBtn').onclick = () => $('#fileIn').click();
+$('#wideBtn').onclick = () => {
+  const on = document.body.classList.toggle('wideShelf'); $('#wideBtn').classList.toggle('on', on);
+  $('#wideBtn').title = on ? 'Make the shelf narrower' : 'Make the shelf wider';
+  try { localStorage.setItem('wideShelf', on ? '1' : ''); } catch (e) {}
+};
+try { if (localStorage.getItem('wideShelf')) { document.body.classList.add('wideShelf'); $('#wideBtn').classList.add('on'); } } catch (e) {}
+
+/* ---------- Effects tab (2.0): every kind of effect, in one place ----------
+   Built so far: Movements (photo moves), Words (titles and cards), Transitions. Drag one onto a clip to use it.
+   The other kinds (soon: true) stay hidden until they work; they arrive in later 2.0 steps. */
+const FX_KINDS = [
+  {id: 'moves', ic: '↗', name: 'Movements', hint: 'A slow move across a photo. Drag one onto a photo on the timeline.', ask: 'give every photo a gentle zoom'},
+  {id: 'words', ic: 'Aa', name: 'Words', hint: 'Titles and cards over your video. Drag one onto a clip on the timeline (on the Main or Words row) where it should show.', ask: 'add a title that says Our Summer'},
+  {id: 'captions', ic: '❝', name: 'Captions', soon: true, hint: 'Words that follow what people say, in many styles.', ask: 'add captions to the talking parts'},
+  {id: 'lower', ic: '▭', name: 'Lower thirds', soon: true, hint: 'Name bars that slide in under someone.', ask: 'put a name bar on Grandma when she talks'},
+  {id: 'marks', ic: '✎', name: 'Marks', soon: true, hint: 'Hand-drawn arrows, circles, underlines and boxes.', ask: 'circle the dog'},
+  {id: 'shapes', ic: '●', name: 'Shapes', soon: true, hint: 'Number badges, check marks, callouts, countdowns.', ask: 'add a big number 1 badge'},
+  {id: 'maps', ic: '⌖', name: 'Maps', soon: true, hint: 'A route on a real map, a flight, a pin drop.', ask: 'show a map from Atlanta to Gulf Shores'},
+  {id: 'overall', ic: '❄', name: 'Over all', soon: true, hint: 'Looks over the whole video: snow, film grain, light leaks, confetti.', ask: 'add soft snow over the whole video'},
+  {id: 'sounds', ic: '🔊', name: 'Sounds', soon: true, hint: 'Whooshes, dings and cheers on their own Sound row.', ask: 'add a whoosh when the title comes in'},
+  {id: 'trans', ic: '⧓', name: 'Transitions', hint: 'How one piece changes into the next. Drag one onto a clip: it goes on the change after that clip.', ask: 'put a crossfade between every photo'},
+  {id: 'tricks', ic: '◎', name: 'Photo tricks', soon: true, hint: 'Punch in, freeze frame, Polaroid and photo drops.', ask: 'punch in when he laughs'},
+];
+let fxTab = 'words';
+const MOVE_NAMES = [['in', 'Zoom in'], ['out', 'Pull back'], ['right', 'Slide right'], ['left', 'Slide left'], ['up', 'Tilt up'], ['closer', 'Zoom in, stay still'], ['still', 'No movement']];
+const WORD_KINDS = () => [['caption', 'Caption', 'New caption'], ['banner', 'Section banner', 'NEW SECTION'], ['title', 'Title card', 'BIG TITLE'], ['next', 'Up next card', 'PART 2'],
+  ...Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => ['anim:' + v, st.label.replace(/\s*\(.*\)$/, ''), (st.defaults[1] || st.defaults[0] || '').slice(0, 18)])];
+function renderEffects() {
+  $('#gtabs').innerHTML = FX_KINDS.filter(k => !k.soon).map(k => `<button data-gtab="${k.id}" class="${k.id === fxTab ? 'on' : ''}${k.soon ? ' soon' : ''}"><i>${k.ic}</i>${k.name}</button>`).join('');
+  const k = FX_KINDS.find(x => x.id === fxTab), g = $('#libGrid'), pic = (LIB.photos[0] && thumbURL(LIB.photos[0].name)) || '';
+  const tileHTML = (fx, name, inner, sub = '') => `<div class="fxt" draggable="true" data-fx="${esc(fx)}" title="Drag onto a clip on the timeline"><div class="fpv"${pic ? ` style="background-image:url('${pic}')"` : ''}>${inner}</div><div class="fname">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ''}</div></div>`;
+  let h = '';
+  if (k.id === 'words') h = WORD_KINDS().map(([v, n, sample]) => tileHTML('words:' + v, n, `<span>${esc(sample)}</span>`)).join('');
+  else if (k.id === 'moves') h = MOVE_NAMES.map(([v, n]) => tileHTML('moves:' + v, n, '', 'On a photo')).join('');
+  else if (k.id === 'trans') h = TRANS.map(([v, n]) => tileHTML('trans:' + v, n, `<span>${esc(TRANS_TAG[v] || '|')}</span>`)).join('');
+  else h = `<div class="fxSoon"><b>${esc(k.name)}</b> come in a later 2.0 step. ${esc(k.hint)}</div>` + (k.id === 'sounds' ? moreLinks('sounds') : '');
+  g.innerHTML = h;
+}
+$('#gtabs').addEventListener('click', e => { const b = e.target.closest('[data-gtab]'); if (!b) return; fxTab = b.dataset.gtab; renderLibrary(); });
+$('#libGrid').addEventListener('click', e => { if (e.target.closest('.fxt')) status('Drag it onto a clip on the timeline to use it'); });
+$('#libGrid').addEventListener('dragstart', e => { const t = e.target.closest && e.target.closest('.fxt'); if (t) { e.dataTransfer.setData('text/plain', 'fx:' + t.dataset.fx); e.dataTransfer.effectAllowed = 'copy'; } });
+// An effect dropped on the timeline at time t (row: 'main', 'over' or 'text')
+function dropEffect(fx, t, row) {
+  const [kind, v] = fx.split(':'), rest = fx.slice(kind.length + 1), it = itemAt(clamp(t, 0, Math.max(0, total - 0.01)));
+  if (!it) return status('Drop it on a clip');
+  if (kind === 'moves') {
+    if (it.kind !== 'photo') return status('Movements go on photos for now. Drop it on a photo.');
+    commit(() => { it.motion = MOVES[v](); sel = {type: 'item', id: it.id}; });
+    seek(it._start + 0.01); return status('Movement: ' + MOVE_NAMES.find(m => m[0] === v)[1]);
+  }
+  if (kind === 'trans') {
+    if (P.items.indexOf(it) === P.items.length - 1 && v !== 'cut') return status('That\'s the last clip. Drop the transition on the clip before the change.');
+    commit(() => { it.transition = v; it.trans_len = it.trans_len || 0.5; sel = {type: 'item', id: it.id}; });
+    seek(Math.max(0, it._start + it._dur - 1)); return status('Transition: ' + TRANS.find(x => x[0] === v)[1]);
+  }
+  if (kind === 'words') { addWords(it, rest, t); seek(t, true); }
 }
 function markUsed() {
   const used = new Set();
@@ -699,7 +828,7 @@ function renderTimeline() {
   let mu2 = '';
   if (MC()) { mu = ''; MC().forEach(c => { if (c.row) mu2 += pieceHTML(c); else mu += pieceHTML(c); }); }
   $('#rowMain').innerHTML = m; $('#rowOver').innerHTML = o; $('#rowText').innerHTML = w; $('#rowMusic').innerHTML = mu; $('#rowMusic2').innerHTML = mu2; $('#rowSound').innerHTML = snd;
-  drawWaves(); drawMusicWaves(); placePlayhead();
+  drawWaves(); drawMusicWaves(); drawBeats(); placePlayhead();
 }
 // How loud the music is during one piece. The finished video uses this same rule.
 function spanAt(t) { let c = null; songSpans().forEach(s => { if (s.start <= t + 1e-6) c = s; }); return c; }
@@ -771,6 +900,10 @@ $('#timeline').addEventListener('pointerdown', e => {
       } else if (edge === 'r') {
         if (it.kind === 'clip') it.out = r1(clamp(orig.out + dt, orig.in + 0.3, VDUR[it.src] || orig.out + 600));
         else it.dur = r1(clamp(orig.dur + dt, 0.5, 60));
+        if (snapOn()) {  // Snap to beat: the end sticks to the nearest beat
+          const end = it._start + dur(it), b = snapTo(end, beatTimes());
+          if (b !== end) { if (it.kind === 'clip') it.out = r2(clamp(it.in + b - it._start, orig.in + 0.3, VDUR[it.src] || orig.out + 600)); else it.dur = r2(clamp(b - it._start, 0.5, 60)); }
+        } else showSnap(null);
         layout(); renderTimeline(); seek(it._start + it._dur - 1 / FPS, true);
       } else {
         const x = tlX(ev); const idx = dropIndex(x);
@@ -817,13 +950,71 @@ $('#timeline').addEventListener('pointerdown', e => {
 // Within about 12 pixels the edge holds still; keep dragging and it lets go.
 let snapLine = null;
 function snapPoints(role, self) {
-  const pts = [playhead, 0, total];
+  const pts = [playhead, 0, total, ...(snapOn() ? beatTimes() : [])];
   P.items.forEach(o => {
     pts.push(o._start, o._start + o._dur);
     (role === 'over' ? o.overlays || [] : o.texts || []).forEach(x => { if (x !== self) pts.push(o._start + x.start, o._start + x.start + x.len); });
   });
   return pts;
 }
+/* ---------- Beat (2.0): the ♪ button. The song listener (edits/listen.py) already found every beat; this shows them.
+   Saved in the video file as "beat": {"snap": true, "every": "pick" | "1" | "2"}. Claude reads "every" for "put the cuts on the beat". */
+const BEATS = {};  // song name -> {tempo, beats}
+let beatOpen = false;
+const snapOn = () => !!(P && P.beat && P.beat.snap);
+const beatEvery = () => (P && P.beat && P.beat.every) || 'pick';
+function songBeats(name) {
+  if (!name || BEATS[name]) return BEATS[name] || null;
+  BEATS[name] = {loading: true, beats: []};
+  fetch('/api/beats?song=' + encodeURIComponent(name)).then(r => r.json()).then(d => { BEATS[name] = {tempo: d.tempo, beats: d.beats || []}; drawBeats(); if (beatOpen) renderBeat(); }).catch(() => {});
+  return null;
+}
+// Every beat time in the video, from the songs on the Music rows. Each one: [time, strong?]
+function beatList() {
+  const out = [];
+  const add = (name, start, from, len) => { const b = songBeats(name); if (!b) return; b.beats.forEach((x, i) => { if (x >= from - 1e-6 && x <= from + len) out.push([start + x - from, i % 2 === 0]); }); };
+  if (MC()) MC().forEach(c => add(c.song, c.start, c.in || 0, c.len));
+  else songSpans().forEach(sp => add(sp.name, sp.start, 0, sp.end - sp.start));
+  return out.filter(b => b[0] >= 0 && b[0] <= total + 0.01);
+}
+const beatTimes = () => beatList().filter(b => beatEvery() !== '2' || b[1]).map(b => b[0]);
+function drawBeats() {
+  const el = $('#beatTicks'); if (!el || !P) return;
+  const show = beatOpen || snapOn();
+  if (!show) { el.innerHTML = ''; return; }
+  const r1m = $('#rowMusic'), r2m = $('#rowMusic2');
+  el.style.top = r1m.offsetTop + 'px'; el.style.height = (r2m.offsetTop + r2m.offsetHeight - r1m.offsetTop) + 'px';
+  el.innerHTML = beatList().map(([t, big]) => `<i class="${big ? 'big' : ''}" style="left:${t * pps}px"></i>`).join('');
+}
+function renderBeat() {
+  const pop = $('#beatPop'), b = $('#beatBtn');
+  b.classList.toggle('open', beatOpen); b.classList.toggle('snapon', snapOn());
+  drawBeats();
+  if (!beatOpen) { pop.hidden = true; return; }
+  const songs = [...new Set(MC() ? MC().map(c => c.song) : songSpans().map(sp => sp.name))];
+  const first = songs[0] && songBeats(songs[0]);
+  const about = !songs.length ? 'No music yet' : first && first.tempo ? `${songShort(songs[0])}, about ${first.tempo} beats a minute` : first ? `${songShort(songs[0])}: the song listener hasn't heard it yet` : 'Finding the beat…';
+  const ev = beatEvery();
+  pop.innerHTML = `<div class="phead"><b>♪ Beat</b><span class="note">${esc(about)}</span><span class="grow"></span><button class="iconBtn" id="beatClose" title="Close">✕</button></div>
+    <div class="field"><label>Snap to beat</label><button class="switch${snapOn() ? ' on' : ''}" id="snapSw" title="Ends you drag stick to the beat"></button></div>
+    <div class="field"><label>How often</label><select id="everySel">${[['pick', 'You pick'], ['1', 'Every beat'], ['2', 'Every 2nd beat']].map(([v, l]) => `<option value="${v}"${ev === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="note bnote">${ev === 'pick' ? 'Claude picks the beats that fit the moment.' : ev === '1' ? 'Every tick on the Music rows is a spot things can land.' : 'Only the strong beats count.'}</div>
+    <div class="ibtns"><button id="beatCuts"${songs.length ? '' : ' disabled'}>✨ Put the cuts on the beat</button></div>`;
+  pop.hidden = false;
+  const r = b.getBoundingClientRect(), left = clamp(r.left - 30, 8, innerWidth - 388);
+  pop.style.left = left + 'px'; pop.style.top = (r.top - pop.offsetHeight - 12) + 'px';
+}
+$('#beatBtn').onclick = e => { e.stopPropagation(); beatOpen = !beatOpen; shapeOpen = false; renderShapeBtn(); renderBeat(); };
+$('#beatPop').addEventListener('click', e => {
+  if (e.target.closest('#beatClose')) { beatOpen = false; return renderBeat(); }
+  if (e.target.closest('#snapSw')) { commit(() => { P.beat = {...(P.beat || {}), snap: !snapOn()}; }); return renderBeat(); }
+  if (e.target.closest('#beatCuts')) {
+    beatOpen = false; renderBeat();
+    const how = {pick: 'on the beats that fit best', '1': 'on the beat', '2': 'on every 2nd beat (the strong ones)'}[beatEvery()];
+    sendChat(`Put the cuts ${how}. Keep each clip's best moment, and keep the talking parts whole.`);
+  }
+});
+$('#beatPop').addEventListener('change', e => { if (e.target.id === 'everySel') { commit(() => { P.beat = {...(P.beat || {}), every: e.target.value}; }); renderBeat(); } });
 function snapTo(t, pts) {
   const lim = 12 / pps; let best = t, bd = lim;
   for (const p of pts) { const d = Math.abs(p - t); if (d < bd) { bd = d; best = p; } }
@@ -936,25 +1127,29 @@ async function addOwnFiles(files) {
   $('#search').value = ok[0].name.replace(/\.[^.]+$/, ''); renderLibrary();
   status(`Added ${ok.length} file${ok.length > 1 ? 's' : ''}. They're in the library now.`);
 }
+let dragFx = false;  // an effect from the Effects tab is being dragged (it drops on a spot, not between clips)
+addEventListener('dragstart', e => { dragFx = !!(e.target.closest && e.target.closest('.fxt')); });
+addEventListener('dragend', () => { dragFx = false; });
 const libPanel = $('#libGrid').parentElement;
 libPanel.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); libPanel.classList.add('dropfiles'); } });
 libPanel.addEventListener('dragleave', e => { if (!libPanel.contains(e.relatedTarget)) libPanel.classList.remove('dropfiles'); });
 libPanel.addEventListener('drop', e => { if (e.dataTransfer.files.length) { e.preventDefault(); libPanel.classList.remove('dropfiles'); addOwnFiles(e.dataTransfer.files); } });
 $('#fileIn').onchange = e => { addOwnFiles(e.target.files); e.target.value = ''; };
-{ const b = document.createElement('button'); b.className = 'mini addown'; b.textContent = '+ Add your own videos, photos or music'; b.onclick = () => $('#fileIn').click(); $('#libHint').after(b); }
-for (const rowId of ['#rowMain', '#rowOver']) {
+for (const rowId of ['#rowMain', '#rowOver', '#rowText']) {
   const row = $(rowId);
   row.addEventListener('dragover', e => {
     e.preventDefault(); row.classList.add('dropok');
     const mk = $('#dropMark');
     mk.style.display = 'block'; mk.style.top = row.offsetTop + 'px'; mk.style.height = row.offsetHeight + 'px';
-    mk.style.left = (rowId === '#rowMain' ? ((i => i < P.items.length ? P.items[i]._start : total)(dropIndex(tlX(e)))) * pps : tlX(e)) + 'px';
+    mk.style.left = (rowId === '#rowMain' && !dragFx ? ((i => i < P.items.length ? P.items[i]._start : total)(dropIndex(tlX(e)))) * pps : tlX(e)) + 'px';
   });
   row.addEventListener('dragleave', () => { row.classList.remove('dropok'); $('#dropMark').style.display = 'none'; });
   row.addEventListener('drop', e => {
     e.preventDefault(); row.classList.remove('dropok'); $('#dropMark').style.display = 'none';
     const name = e.dataTransfer.getData('text/plain'); if (!name) return;
+    if (name.startsWith('fx:')) return dropEffect(name.slice(3), tlX(e) / pps, rowId.slice(4).toLowerCase());
     if (name.startsWith('song:')) { status('Drop songs on the Music row'); return; }
+    if (rowId === '#rowText') { status('Drop photos and videos on the Main or Over row'); return; }
     if (rowId === '#rowMain') {
       const idx = dropIndex(tlX(e));
       commit(() => { const it = makeItem(name); P.items.splice(idx, 0, it); sel = {type: 'item', id: it.id}; });
@@ -991,7 +1186,8 @@ function videoCanvas(bgURL) {
   const c = document.createElement('div'); c.className = 'pcanvas';
   const bg = document.createElement('div'); bg.className = 'bg'; if (bgURL) bg.style.backgroundImage = `url('${bgURL}')`;
   const v = document.createElement('video'); v.preload = 'auto'; v.playsInline = true;
-  v.addEventListener('loadedmetadata', () => { const cover = v.videoWidth / v.videoHeight >= 1.2; v.className = cover ? 'cover' : 'fit'; bg.style.display = cover ? 'none' : 'block'; if (P) renderFrame(); });
+  v.addEventListener('loadedmetadata', () => { const cover = v.videoWidth / v.videoHeight >= 1.2; v.className = cover ? 'cover' : 'fit'; bg.style.display = 'none'; if (P) renderFrame(); });
+  v.addEventListener('loadeddata', () => { if (P) renderFrame(); });
   c.append(bg, v); wrap.appendChild(c); wrap._c = c; wrap._v = v; wrap._bg = bg; v._wrap = wrap;
   return wrap;
 }
@@ -1059,7 +1255,26 @@ function frameFit(c, obj, ar) {
   const cover = fills(ar, obj), f = (obj && obj.focus) || {}, pos = `${(f.x ?? 0.5) * 100}% ${(f.y ?? 0.5) * 100}%`;
   if (m.className !== 'livev') m.className = cover ? 'cover' : 'fit';
   c.querySelectorAll('img, video').forEach(e => e.style.objectPosition = pos);
-  const bg = c.querySelector('.bg'); if (bg) bg.style.display = cover ? 'none' : 'block';
+  const bg = c.querySelector('.bg'), isVid = m.tagName === 'VIDEO' && m.className !== 'livev';
+  if (bg) bg.style.display = cover || isVid ? 'none' : 'block';
+  if (isVid) { paintVideoBg(c, m, !cover); const cv = c.querySelector('canvas.bgv'); if (cv) cv.style.setProperty('--bb', hasMove(obj && obj.motion) ? '37px' : '50px'); }
+}
+// same rule as render.py has_motion(): a move that isn't just the whole picture standing still
+const hasMove = m => !!m && ['start', 'end'].some(k => ['x', 'y', 'w'].some(j => Math.abs((m[k][j] ?? (j === 'w' ? 1 : 0)) - (j === 'w' ? 1 : 0)) > 1e-4));
+// A tall video in a wide frame sits on a blurred copy of the moving video itself (not a still), with the same
+// blur and darkness as the finished video (edits/render.py canvas(): boxblur 40, brightness -0.12). Found by the match test.
+function paintVideoBg(c, v, on) {
+  let cv = c.querySelector('canvas.bgv');
+  if (!on) { if (cv) cv.style.display = 'none'; return; }
+  if (!cv) { cv = document.createElement('canvas'); cv.className = 'bgv'; c.prepend(cv); v.addEventListener('seeked', () => { if (cv.style.display === 'block') paintVideoBg(c, v, true); }); }
+  const ar = frameAR(), W = 192, H = Math.round(W / ar);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  cv.style.display = 'block';
+  if (!v.videoWidth || v.readyState < 2) return;
+  const va = v.videoWidth / v.videoHeight, g = cv.getContext('2d');
+  let sw = v.videoWidth, sh = v.videoHeight;  // crop the middle to the frame's shape, like ffmpeg's scale + crop
+  if (va > ar) sw = sh * ar; else sh = sw / ar;
+  try { g.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, W, H); } catch (e) {}
 }
 // The preview keeps the video's exact shape at any window size, so pictures crop the same way as in the
 // finished video. (CSS alone let it stretch when the window was narrow: found by the match test, tests/match.py.)
@@ -1067,6 +1282,7 @@ function sizeStage() {
   const v = $('#viewer'), ar = frameAR(), bw = v.clientWidth, bh = v.clientHeight; if (!bw || !bh) return;
   const w = Math.min(bw, bh * ar);
   stage.style.width = Math.floor(w) + 'px'; stage.style.height = Math.floor(w / ar) + 'px';
+  stage.style.setProperty('--k', (Math.floor(w) / (shapeOf() === 'wide' ? 1920 : 1080)).toFixed(4));
 }
 new ResizeObserver(() => { sizeStage(); if (P) renderFrame(); }).observe($('#viewer'));
 function applyShape() {
@@ -1075,7 +1291,7 @@ function applyShape() {
     stage.dataset.shape = sh; stage.style.aspectRatio = String(frameAR()); sizeStage();
     $('#mCanvasWrap').style.aspectRatio = String(frameAR());
     layerText.style.setProperty('--dw', dw + 'px'); layerText.style.setProperty('--dh', dh + 'px');
-    document.querySelectorAll('#shapeBar button').forEach(b => b.classList.toggle('on', b.dataset.shape === sh));
+    renderShapeBtn();
   }
   return dw;
 }
@@ -1325,7 +1541,7 @@ function renderInspector() {
   const isClip = it.kind === 'clip';
   let h = head(it.src.replace(/\.[^.]+$/, ''), isClip
     ? 'Double-click the clip on the timeline to pick the part you want, or to zoom and move the picture. Drag its ends on the timeline to trim.'
-    : 'Double-click the photo on the timeline to zoom and slowly move the picture.') +
+    : 'Double-click the photo on the timeline to zoom and slowly move the picture.', isClip ? '🎞' : '🖼', 'item') +
     `<div class="sub">${isClip ? 'Video clip' : 'Photo'} · ${it._dur.toFixed(1)} s</div>`;
   if (!isClip) {
     h += field('How long', `<input type="number" step="0.1" min="0.5" data-f="dur" value="${it.dur}"> s`);
@@ -1347,7 +1563,7 @@ function renderInspector() {
   (it.texts || []).forEach((tx, k) => {
     const s = sel.type === 'text' && sel.k === k;
     w += `<div class="card${s ? ' sel' : ''}" data-tk="${k}">
-      <div class="row2"><select data-t="type">${[['caption', 'Caption'], ['banner', 'Section banner'], ['title', 'Title card'], ['next', 'Up next card'], ...Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => [v, '✨ ' + st.label])].map(([v, l]) => `<option value="${v}"${tx.type === v ? ' selected' : ''}>${l}</option>`).join('')}</select><span class="grow"></span><button class="mini" data-del-text="${k}">Remove</button></div>
+      <div class="row2"><select data-t="type">${[['caption', 'Caption'], ['banner', 'Section banner'], ['title', 'Title card'], ['next', 'Up next card'], ...Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => [v, '✨ ' + st.label])].map(([v, l]) => `<option value="${v}"${tx.type === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button class="trash" data-del-text="${k}" title="Delete these words">${TRASH}</button></div>
       ${isAnim(tx) ? TITLE_STYLES[tx.type].fields.map((f, n) => `<div class="row2"><input type="text" data-t="${'abc'[n]}" value="${esc(tx['abc'[n]])}" placeholder="${esc(f)}"></div>`).join('') : `
       <div class="row2"><input type="text" data-t="a" value="${esc(tx.a)}" placeholder="${tx.type === 'title' ? 'Small yellow line' : 'Main words'}"></div>
       <div class="row2"><input type="text" data-t="b" value="${esc(tx.b)}" placeholder="${tx.type === 'caption' ? 'Second line (yellow, optional)' : tx.type === 'title' ? 'BIG WORD' : 'Small line (optional)'}"></div>
@@ -1357,27 +1573,27 @@ function renderInspector() {
   w += `<div class="row2"><select class="mini" data-add-any><option value="">+ Add words…</option><option value="caption">Caption</option><option value="banner">Section banner</option><option value="title">Title card</option><option value="next">Up next card</option>${Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => `<option value="anim:${v}">✨ ${esc(st.label)}</option>`).join('')}</select></div>`;
   const nT = (it.texts || []).length;
   h += sect('words', 'Words on screen', w, {open: sel.type === 'text' || (SECT.words ?? false), extra: nT || '', tipText: 'Captions, banners and titles that show over this piece. New words start at the red line.'});
-  el.innerHTML = h;
+  el.innerHTML = h + byClaude(it);
   if (sel.type !== 'item') el.querySelector(`.card.sel`)?.scrollIntoView({block: 'nearest'});
 }
 function renderOverPanel(el, it) {
   const k = sel.k, ov = it.overlays && it.overlays[k];
   if (!ov) { sel = {type: 'item', id: it.id}; return renderInspector(); }
-  let h = head(ov.src.replace(/\.[^.]+$/, ''), 'This covers part of the clip under it while that clip\'s sound keeps going. Double-click it on the timeline to zoom and move the picture.') +
+  let h = head(ov.src.replace(/\.[^.]+$/, ''), 'This covers part of the clip under it while that clip\'s sound keeps going. Double-click it on the timeline to zoom and move the picture.', '⧉', 'over') +
     `<div class="sub">On top of ${esc(it.src.replace(/\.[^.]+$/, ''))}</div><div class="card plain" data-ok="${k}">` +
     field('Shows at', `<input type="number" step="0.1" data-o="start" value="${ov.start}"> s`) +
     field('For', `<input type="number" step="0.1" min="0.5" data-o="len" value="${ov.len}"> s`) +
     (isPhoto(ov.src) ? '' : field('Starts in video', `<input type="number" step="0.1" min="0" data-o="in" value="${ov.in || 0}"> s`)) +
     (LIVE[ov.src] ? field('Live Photo clip', `<input type="checkbox" data-olive${ov.live ? ' checked' : ''}>`) : '') +
-    `<div class="pair"><button data-motion-over="${k}">${MICON} Move the picture</button><button data-del-over="${k}">Remove</button></div></div>`;
+    `<div class="pair"><button data-motion-over="${k}">${MICON} Move the picture</button></div></div>`;
   h += colorGroup(ov.color, 'over');
-  el.innerHTML = h;
+  el.innerHTML = h + byClaude(ov);
 }
 const pct = v => Math.round(v * 100) + '%';
 function slider(attr, val, max) { return `<input type="range" min="0" max="${max}" step="0.05" ${attr} value="${val}"><span>${pct(val)}</span>`; }
 function renderSongPanel(el, it) {
   const sp = spanAt(it._start), owner = sp.owner;
-  el.innerHTML = head('♪ ' + songShort(sp.name)) + `<div class="sub">${fmt(sp.start)} to ${fmt(sp.end)}</div>
+  el.innerHTML = head(songShort(sp.name), '', '♪') + `<div class="sub">${fmt(sp.start)} to ${fmt(sp.end)}</div>
     ${field('Song', `<select data-sname>${songOptions(sp.name, owner ? 'Keep the song before' : 'No music')}</select>`)}
     ${field('Volume', slider('data-sv', owner ? (owner.song_vol ?? 1) : (P.music.track_vol ?? 1), 2))}
     ${owner && sp.end >= total - 1e-6 ? field('End on its ending', `<input type="checkbox" data-send${owner.song_end ? ' checked' : ''}>${tip('The song starts partway in, so its real ending lands right as the video ends.')}`) : ''}
@@ -1407,9 +1623,22 @@ function dragFade(e, it, which) {
   const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); dragging = false; sel = {type: 'item', id: it.id}; refresh(); };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 }
+// New words on a piece at time t: v is caption, banner, title, next, or anim:<style from titles.js>
+function addWords(it, v, t) {
+  if (!v.startsWith('anim:')) {
+    const type = v, st = r1(clamp(t - it._start, 0, Math.max(0, it._dur - 1)));
+    const defs = {caption: ['New caption', ''], banner: ['NEW SECTION', ''], title: ['SMALL TAG', 'BIG TITLE', 'A LINE UNDER IT'], next: ['NEXT PLACE', 'PART 2']}[type];
+    commit(() => { it.texts = it.texts || []; it.texts.push({type, a: defs[0], b: defs[1], ...(type === 'title' ? {c: defs[2]} : {}), start: st, len: type === 'banner' ? 4 : 3.5}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
+    return;
+  }
+  const type = v.slice(5), d = TITLE_STYLES[type].defaults, len = Math.min(5, Math.max(2, r1(it._dur)));
+  const st = r1(clamp(t - it._start, 0, Math.max(0, it._dur - len)));
+  commit(() => { it.texts = it.texts || []; it.texts.push({type, a: d[0] || '', b: d[1] || '', c: d[2] || '', start: st, len}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
+  seek(it._start + st + Math.min(2, len / 2), true);
+}
 function field(label, inner) { return `<div class="field"><label>${label}</label>${inner}</div>`; }
 function renderProjectPanel(el) {
-  el.innerHTML = head(P.title || NAME) + `<div class="sub">${P.items.length} pieces · ${fmtShort(total)} long</div>` +
+  el.innerHTML = head(P.title || NAME, '', '🎬') + `<div class="sub">${P.items.length} pieces · ${fmtShort(total)} long</div>` +
     briefSect() +
     sect('start', 'How the editor works', `<ul class="howto">
       <li>Drag from the library onto the timeline to add.</li>
@@ -1486,7 +1715,8 @@ async function addExample() {
 }
 // Keep the steps beside Ask Claude, not under it
 function placeSteps() {
-  const el = $('#startSteps'); if (!el || el.hidden) return;
+  const el = $('#startSteps'), on = !!el && !el.hidden;
+  document.body.classList.toggle('steps', on); if (!on) return;
   const box = $('#chatBox'), v = $('#viewer').getBoundingClientRect();
   const over = box.hidden ? 0 : Math.max(0, v.right - box.getBoundingClientRect().left + 16);
   el.style.paddingRight = Math.max(24, over) + 'px';
@@ -1508,7 +1738,10 @@ window.folderPicked = async path => {
 // Small building blocks for the side panel
 const MICON = '<svg class="micon" viewBox="0 0 18 13"><rect x="1" y="1" width="10" height="7" rx="1"/><rect x="7" y="5" width="10" height="7" rx="1"/></svg>';
 const tip = t => `<span class="info" data-tip="${esc(t)}">ⓘ</span>`;
-const head = (title, tipText) => `<div class="head"><h3 title="${esc(title)}">${esc(title)}</h3>${tipText ? tip(tipText) : ''}</div>`;
+// 2.0 panel top: an icon, the name, and a red trash can (what to delete: item, over or mclip)
+const TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+const head = (title, tipText, icon = '', trash = '') => `<div class="ihead">${icon ? `<span class="ic">${icon}</span>` : ''}<h3 title="${esc(title)}">${esc(title)}</h3>${tipText ? tip(tipText) : ''}${trash ? `<button class="trash" data-trash="${trash}" title="Delete">${TRASH}</button>` : ''}</div>`;
+const byClaude = o => o && o.by === 'claude' ? '<div class="byClaude">Claude added this</div>' : '';
 let SECT = {};  // which sections you left open (remembered on this Mac)
 try { SECT = JSON.parse(localStorage.getItem('sections') || '{}'); } catch (e) {}
 function sect(key, title, body, {open, tipText, extra} = {}) {
@@ -1593,16 +1826,7 @@ $('#inspector').addEventListener('input', e => {
   }
   if (t.dataset.addAny !== undefined && it && t.value) {  // "+ Add words…" picker
     const v = t.value; t.value = '';
-    if (!v.startsWith('anim:')) {
-      const type = v, st = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - 1)));
-      const defs = {caption: ['New caption', ''], banner: ['NEW SECTION', ''], title: ['SMALL TAG', 'BIG TITLE', 'A LINE UNDER IT'], next: ['NEXT PLACE', 'PART 2']}[type];
-      commit(() => { it.texts = it.texts || []; it.texts.push({type, a: defs[0], b: defs[1], ...(type === 'title' ? {c: defs[2]} : {}), start: st, len: type === 'banner' ? 4 : 3.5}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
-      return;
-    }
-    const type = v.slice(5), d = TITLE_STYLES[type].defaults, len = Math.min(5, Math.max(2, r1(it._dur)));
-    const st = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - len)));
-    commit(() => { it.texts = it.texts || []; it.texts.push({type, a: d[0] || '', b: d[1] || '', c: d[2] || '', start: st, len}); sel = {type: 'text', id: it.id, k: it.texts.length - 1}; });
-    seek(it._start + st + Math.min(2, len / 2), true); return;
+    addWords(it, v, playhead); return;
   }
   if (t.dataset.addAnim !== undefined && it && t.value) {
     const type = t.value, d = TITLE_STYLES[type].defaults, len = Math.min(5, Math.max(2, r1(it._dur)));
@@ -1629,6 +1853,10 @@ $('#inspector').addEventListener('input', e => {
 $('#inspector').addEventListener('click', e => {
   const t = e.target.closest('button') || e.target, it = sel && findItem(sel.id);
   if (t.dataset.tour !== undefined) return startTour();
+  if (t.dataset.trash) {  // the red trash can at the top of the panel
+    if (t.dataset.trash === 'item' && sel) sel = {type: 'item', id: sel.id};
+    return del();
+  }
   if ((t.id === 'pEnd' || t.id === 'pDel') && sel && sel.type === 'mclip' && MC()) {
     const c = MC().find(x => x.id === sel.mid); if (!c) return;
     if (t.id === 'pDel') commit(() => { MC().splice(MC().indexOf(c), 1); sel = null; });
@@ -1955,17 +2183,25 @@ function startDraft() {
   openChat().then(() => sendChat("I'm ready. Please start the first draft."));
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-start-draft]')) startDraft(); });
-function chatAdd(who, text, cls = '') { const d = document.createElement('div'); d.className = `msg ${who} ${cls}`; if (who === 'claude') d.innerHTML = chatHTML(text || ''); else d.textContent = text; $('#chatLog').appendChild(d); $('#chatLog').scrollTop = 1e9; return d; }
-async function openChat() {
-  $('#chatBox').hidden = false; $('#chatBtn').classList.add('open'); $('#chatIn').focus(); placeSteps();
+// 2.0: Ask Claude is one thin bar under the preview. The chat itself shows above the bar when there's
+// something new to read; ✕ tucks it away and 💬 brings it back.
+function chatAdd(who, text, cls = '', quiet = false) { const d = document.createElement('div'); d.className = `msg ${who} ${cls}`; if (who === 'claude') d.innerHTML = chatHTML(text || ''); else d.textContent = text; $('#chatLog').appendChild(d); if (!quiet) showChatLog(true); $('#chatLog').scrollTop = 1e9; return d; }
+function showChatLog(on) {
+  $('#chatBox').hidden = !on;
+  $('#chatShow').hidden = on || !$('#chatLog').childElementCount;
+  if (on) $('#chatLog').scrollTop = 1e9;
+  placeSteps();
+}
+let chatLoaded = null;
+function openChat() {  // get the chat ready: earlier messages, and Claude warmed up
   if (!claudeBusy) fetch('/api/chat-warm?name=' + NAME, {method: 'POST'}).catch(() => {});
-  if (!$('#chatLog').childElementCount) {
+  if (!chatLoaded) chatLoaded = (async () => {
     const log = await fetch('/api/chat?name=' + NAME).then(r => r.json()).catch(() => []);
-    log.forEach(m => chatAdd(m.who === 'claude' ? 'claude' : 'you', m.text, m.ok === false ? 'err' : ''));
-    if (!log.length) chatAdd('claude', P && !P.items.length
-      ? 'Hi! I\'d love to hear your vision. What\'s this video about, and who\'s it for? Just talk. I\'ll ask a few questions as we go.'
-      : 'Hi! Tell me what to change in this video. Click spots on the timeline while you talk to show me where.');
-  }
+    log.forEach(m => chatAdd(m.who === 'claude' ? 'claude' : 'you', m.text, m.ok === false ? 'err' : '', true));
+    if (!log.length && P && !P.items.length) chatAdd('claude', 'Hi! I\'d love to hear your vision. What\'s this video about, and who\'s it for? Just talk. I\'ll ask a few questions as we go.');
+    showChatLog(!$('#chatBox').hidden || (P && !P.items.length && !!$('#chatLog').childElementCount));
+  })();
+  return chatLoaded;
 }
 function chatContext() {
   const parts = [`The red line is at ${fmt(playhead)}.`];
@@ -1980,7 +2216,7 @@ function chatContext() {
 async function sendChat(auto) {
   if (typeof auto === 'string') $('#chatIn').value = auto;
   const msg = $('#chatIn').value.trim(); if (!msg || claudeBusy) return;
-  $('#chatIn').value = ''; chatAdd('you', msg);
+  $('#chatIn').value = ''; syncPh(); chatAdd('you', msg);
   const building = P && !P.items.length && /start the first draft/i.test(msg);
   const wait = chatAdd('claude', building ? '🎬 Building your first draft. This takes a few minutes, and it will show up right here…'
     : 'Working on it…', building ? 'wait building' : 'wait');
@@ -2002,22 +2238,39 @@ async function sendChat(auto) {
 // if Claude changed the project file, load it now (the every-second check would also catch it)
 async function pickUpClaudeChanges() { await checkForChanges(true); }
 $('#makeBtn').onclick = makeVideo;
-$('#chatBtn').onclick = async () => {
-  if (!$('#chatBox').hidden) { cancelListening(); $('#chatBox').hidden = true; $('#chatBtn').classList.remove('open'); placeSteps(); return; }
-  await openChat(); startListening();
-};
-$('#chatClose').onclick = () => { cancelListening(); clearPins(); $('#chatBox').hidden = true; $('#chatBtn').classList.remove('open'); placeSteps(); };
+$('#chatClose').onclick = () => showChatLog(false);
+$('#chatShow').onclick = () => showChatLog(true);
+$('#chatIn').addEventListener('focus', () => openChat(), {once: true});
+// the placeholder: what the bar is for, and a "Try:" idea that changes every few seconds (Tab fills it in)
+const TRY = ['make the title bigger', 'tighten up the beach clips', 'put a crossfade between every photo', 'swap the song for something calmer',
+  'add a title that says Our Summer', 'put the cuts on the beat', 'make the music quieter when people talk', 'start with the funniest moment'];
+let tryI = 0;
+function syncPh() {
+  const box = $('#chatIn'); $('#ph').hidden = !!box.value || listening();
+  box.style.height = '20px'; box.style.height = Math.min(120, Math.max(20, box.scrollHeight - 12)) + 'px';
+}
+setInterval(() => {
+  const b = $('#phTry'); if (!b || $('#ph').hidden) return;
+  b.classList.add('out');
+  setTimeout(() => { tryI = (tryI + 1) % TRY.length; b.textContent = TRY[tryI]; b.classList.remove('out'); }, 300);
+}, 4000);
+$('#chatIn').addEventListener('input', syncPh);
+$('#chatIn').addEventListener('keydown', e => {
+  if (e.key === 'Tab' && !e.target.value) { e.preventDefault(); e.target.value = TRY[tryI]; syncPh(); }
+  else if (e.key === 'Escape') e.target.blur();
+});
 // Talk instead of type. Clicking Ask Claude starts listening right away. While you talk, what you have
 // said so far is turned into words on this Mac every second or so and shown in the box. Send stops and sends.
 let rec = null, recBits = [], recStream = null, prefix = '', liveTimer = null, liveBusy = false;
 const listening = () => rec && rec.state === 'recording';
 function showMic(state) {
   const b = $('#chatMic'), send = $('#chatSend');
-  b.classList.toggle('rec', state === 'on'); b.disabled = state === 'writing';
-  b.textContent = state === 'on' ? '⏹ Stop' : state === 'writing' ? '✍️ Writing…' : '🎤 Talk';
-  $('#chatIn').placeholder = state === 'on' ? 'Listening… your words show up here as you talk' : 'Type here, or click 🎤 Talk';
-  $('#chatIn').classList.toggle('live', state === 'on');
-  send.textContent = state === 'writing' ? 'Writing…' : 'Send';
+  b.classList.toggle('rec', state === 'on'); b.classList.toggle('writing', state === 'writing'); b.disabled = state === 'writing';
+  b.title = state === 'on' ? 'Stop listening' : 'Talk to Claude (or hold the Option key and talk)';
+  $('#chatIn').placeholder = state === 'on' ? 'Listening… your words show up here as you talk' : '';
+  $('#dock').classList.toggle('live', state === 'on');
+  send.textContent = state === 'writing' ? 'Writing…' : '✨ Ask Claude';
+  syncPh();
 }
 async function toWords(bits) {
   const blob = new Blob(bits, {type: (rec && rec.mimeType) || 'audio/webm'});
@@ -2043,7 +2296,7 @@ async function startMic() {
   catch (e) { chatAdd('claude', 'I can\'t hear you yet. Let the editor use your microphone (in a browser, click the mic icon in the address bar; in the app, say OK when your Mac asks, or turn it on in System Settings, Privacy & Security, Microphone), then click 🎤 Talk.', 'err'); showMic('off'); return; }
   prefix = $('#chatIn').value.trim();
   recBits = []; rec = new MediaRecorder(recStream);
-  rec.onstop = () => { clearInterval(liveTimer); if (!$('#chatBox').hidden && !recBits.length) showMic('off'); };
+  rec.onstop = () => { clearInterval(liveTimer); if (!recBits.length) showMic('off'); };
   rec.ondataavailable = e => { if (e.data.size) recBits.push(e.data); };
   rec.start(400); recStart = performance.now(); talkClicks = []; lastLive = null; showMic('on');
   clearInterval(liveTimer); liveTimer = setInterval(liveTick, 1000);
@@ -2080,7 +2333,7 @@ async function sendOrStop() {
   sendChat();
 }
 $('#chatSend').onclick = sendOrStop;
-$('#chatMic').onclick = async () => { if (listening()) { await finishTalking(); $('#chatIn').focus(); } else startListening(); };
+$('#chatMic').onclick = async () => { if (listening()) { await finishTalking(); syncPh(); $('#chatIn').focus(); } else { openChat(); startListening(); } };
 $('#chatIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendOrStop(); } });
 /* Point while you talk (2026-12-04). While Ask Claude is open and you're talking or typing, a click on the
    timeline doesn't edit: it drops a 📍 tag into your message right where you are ("end it here 📍2 clip 4 · 0:42").
@@ -2089,7 +2342,7 @@ $('#chatIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shif
 var recStart = 0, talkClicks = [], lastLive = null, pins = [], tagInfo = new Map();
 // Clicks on the timeline become 📍 pins only while you're talking or have words in the box.
 // With Ask Claude just open, a click should still move the red line so you can watch.
-const pointing = () => !$('#chatBox').hidden && !claudeBusy && (listening() || $('#chatIn').value.trim() !== '');
+const pointing = () => !claudeBusy && (listening() || $('#chatIn').value.trim() !== '');
 setInterval(() => document.body.classList.toggle('pointing', !!P && pointing()), 250);
 function pointAt(e) {
   const t = clamp(tlX(e) / pps, 0, total), b = e.target.closest('.blk');
@@ -2141,7 +2394,7 @@ addEventListener('keydown', e => {
     if (e.repeat || opt || claudeBusy || !$('#motionModal').hidden || !$('#srcModal').hidden) return;
     e.preventDefault();
     opt = {t0: performance.now(), other: false, wasOn: listening()};
-    (async () => { if ($('#chatBox').hidden) await openChat(); if (opt && !listening()) await startListening(); })();
+    (async () => { await openChat(); if (opt && !listening()) await startListening(); })();
   } else if (opt) opt.other = true;  // Option plus another key is a shortcut, not talking
 }, true);
 addEventListener('keyup', async e => {
@@ -2278,6 +2531,7 @@ async function switchTo(folder, video) {
   return true;
 }
 $('#projBtn').onclick = () => openProjects();
+$('#projName').onclick = () => openProjects(OPEN_PROJECT);
 $('#pClose').onclick = () => { if (P) $('#projModal').hidden = true; };
 $('#pBack').onclick = () => showProjects(null);
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#projModal').hidden) { pOpen ? showProjects(null) : $('#pClose').onclick(); } });
@@ -2352,13 +2606,14 @@ document.addEventListener('mouseover', e => {
 /* ---------- First-time tour: points at each part, one step at a time ---------- */
 const TOUR = [
   ['#projBtn', 'Your projects', 'Every project and video lives here. Click + to start a new one.'],
-  ['#library', 'Your photos, videos and music', 'Drag anything onto the timeline to add it. Double-click a video to watch the whole thing. Add your own with the + button.'],
+  ['#library', 'Your photos, videos, music and effects', 'Drag anything onto the timeline to add it. Double-click a video to watch the whole thing. Effects has titles, movements and transitions. The i button tells you more.'],
   ['#viewer', 'The preview', 'Watch your edit here. Press the space bar to play and pause. The finished video looks sharper.'],
   ['#timelineWrap', 'The timeline', 'Your video, left to right. Drag clips to reorder them and drag their ends to trim. Words, photos on top, sound and music each get a row.'],
   ['#rowMain', 'Fine-tune a clip', 'Double-click a clip to pick the exact part you want, or to zoom in and slowly move the picture.'],
   ['#tbEdit', 'Editing tools', 'Undo, history, split and delete. Shortcuts: ⌘Z undoes, B splits at the red line, Delete removes.'],
+  ['#beatBtn', 'Beat and shape', '♪ shows the music\'s beat and can make what you drag snap to it. The shape button beside it makes a Tall (phone) or Square copy.'],
   ['#inspector', 'Settings', 'Click anything on the timeline and its settings show here: sound, fades, color and words. Click a heading to open it. Hover over ⓘ for tips.'],
-  ['#chatBtn', 'Ask Claude', 'Tell Claude what you want changed, by typing or by holding the Option key and talking. Claude sees what you have selected.'],
+  ['#dock', 'Ask Claude', 'You\'re the director. Tell Claude what you want, by typing here or by holding the Option key and talking. Claude sees what you have selected.'],
   ['#makeBtn', 'Make the video', 'When you like it, click here and pick a size. It lands in your Downloads folder.'],
   ['#tourBtn', 'That\'s it', 'Click ? any time to see this again.'],
 ];

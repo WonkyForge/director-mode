@@ -10,90 +10,106 @@
 <body>
 <header>
   <div class="brand">Director Mode</div>
-  <button id="projBtn" title="All your projects and videos">📁 My Projects</button>
-  <div class="brand"><span id="projName"></span><span id="projTitle"></span></div>
+  <nav class="crumbs"><button id="projBtn" title="All your projects and videos">📁 My projects</button><i>›</i><button id="projName" title="This project's videos"></button><i>›</i><span id="projTitle" class="here"></span></nav>
   <span class="grow"></span>
   <span id="status"></span>
   <button id="setBtn" class="ib" title="Settings and My style">⚙</button>
   <button id="tourBtn" class="ib" title="Show me around">?</button>
 </header>
 
-<main>
+<div id="app">
   <section id="library">
-    <div class="tabs"><button data-tab="videos" class="on">Videos</button><button data-tab="photos">Photos</button><button data-tab="music">Music</button><span class="info" id="libInfo">ⓘ</span></div>
+    <div class="tabs"><button data-tab="videos" class="on">Videos</button><button data-tab="photos">Photos</button><button data-tab="music">Music</button><button data-tab="effects">Effects</button></div>
+    <div id="fxTop"><button id="addBtn" class="addOwn">+ Add photos and videos</button><span class="grow"></span><button id="infoBtn" class="iconBtn" title="How this works">i</button><button id="wideBtn" class="iconBtn" title="Make the shelf wider">⤢</button></div>
+    <div id="gtabs"></div>
+    <div id="infoPop" hidden></div>
     <input id="search" type="search" placeholder="Search words said, file names or dates">
-    <div id="libHint" hidden></div><input type="file" id="fileIn" multiple accept="video/*,image/*,audio/*,.heic" hidden>
+    <input type="file" id="fileIn" multiple accept="video/*,image/*,audio/*,.heic" hidden>
     <div id="libGrid"></div>
   </section>
 
-  <section id="viewerWrap">
-    <div id="viewer">
-      <div id="stage">
-        <div id="layerMain"></div>
-        <div id="layerOver"></div>
-        <div id="layerText" class="ov"></div>
-        <div id="black"></div>
-        <div id="white"></div>
+  <div id="work">
+    <main>
+      <section id="viewerWrap">
+        <div id="viewer">
+          <div id="stage">
+            <div id="layerMain"></div>
+            <div id="layerOver"></div>
+            <div id="layerText" class="ov"></div>
+            <div id="black"></div>
+            <div id="white"></div>
+          </div>
+          <div id="chatBox" hidden>
+            <div class="chead"><b>Claude</b><span class="grow"></span><button id="chatClose" class="iconBtn" title="Hide the chat">✕</button></div>
+            <div id="chatLog"></div>
+          </div>
+        </div>
+        <div id="dock">
+          <button id="chatShow" class="iconBtn" title="Show the chat with Claude" hidden>💬</button>
+          <div class="inW"><textarea id="chatIn" rows="1" autocomplete="off"></textarea><div id="ph"><span>You're the director. Tell Claude what you want.</span><span class="try">Try: <b id="phTry">make the title bigger</b></span></div></div>
+          <button id="chatMic" class="iconBtn mic" title="Talk to Claude (or hold the Option key and talk)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/></svg></button>
+          <button id="chatSend" class="primary">✨ Ask Claude</button>
+        </div>
+      </section>
+
+      <section id="inspector"></section>
+    </main>
+
+    <div id="toolbar">
+      <span id="tbEdit" class="tbgroup">
+        <button id="undoBtn" class="ib" title="Undo (⌘Z)">↶</button>
+        <button id="redoBtn" class="ib" title="Redo (⇧⌘Z)">↷</button>
+        <span class="histwrap"><button id="histBtn" class="ib" title="History: every change you and Claude made">🕘</button><div id="histList" hidden></div></span>
+        <span class="sep"></span>
+        <button id="splitBtn" title="Cut the selected clip in two at the red line (B)">✂ Split</button>
+        <button id="delBtn" title="Delete what's selected (Delete key)">🗑 Delete</button>
+      </span>
+      <span class="sep"></span>
+      <span id="tbPlay" class="tbgroup">
+        <button id="startBtn" class="ib" title="Go to start (Home)">⏮</button>
+        <button id="playBtn" class="ib" title="Play / pause (space)">▶</button>
+        <span id="timecode">0:00.0 / 0:00</span>
+      </span>
+      <span class="sep"></span>
+      <button id="beatBtn" class="ib" title="Beat: snap to the music's beat">♪</button>
+      <button id="shapeBtn" title="Video shape"></button>
+      <span class="grow"></span>
+      <label class="zoomlbl" title="Zoom the timeline in or out">− <input id="zoom" type="range" min="2" max="60" value="10"> +</label>
+      <span class="sep"></span>
+      <button id="saveBtn" title="Keep a dated copy of this version (⌘S)">Save a copy</button>
+      <button id="makeBtn" class="primary" title="Make the finished video file">🎬 Make the video</button>
+    </div>
+
+    <section id="timelineWrap">
+      <div id="rowLabels">
+        <div class="rl ruler-l"></div>
+        <div class="rl"><i class="dotc" style="background:var(--words)"></i>Words</div>
+        <div class="rl"><i class="dotc" style="background:var(--over)"></i>Over</div>
+        <div class="rl main-l"><i class="dotc" style="background:var(--photo)"></i>Main</div>
+        <div class="rl sound-l"><i class="dotc" style="background:var(--sound)"></i>Sound</div>
+        <div class="rl"><i class="dotc" style="background:var(--music)"></i>Music</div>
+        <div class="rl"><i class="dotc" style="background:var(--music)"></i>Music 2</div>
       </div>
-    </div>
-    <div id="shapeBar" title="The shape of the video. Tall and Square make their own copy; Claude fixes the framing.">
-      <button data-shape="wide"><i class="sh wide"></i>Wide</button>
-      <button data-shape="tall"><i class="sh tall"></i>Tall</button>
-      <button data-shape="square"><i class="sh square"></i>Square</button>
-    </div>
-  </section>
-
-  <section id="inspector"></section>
-</main>
-
-<div id="toolbar">
-  <span id="tbEdit" class="tbgroup">
-    <button id="undoBtn" class="ib" title="Undo (⌘Z)">↶</button>
-    <button id="redoBtn" class="ib" title="Redo (⇧⌘Z)">↷</button>
-    <span class="histwrap"><button id="histBtn" class="ib" title="History: every change you and Claude made">🕘</button><div id="histList" hidden></div></span>
-    <span class="sep"></span>
-    <button id="splitBtn" title="Cut the selected clip in two at the red line (B)">✂ Split</button>
-    <button id="delBtn" title="Delete what's selected (Delete key)">🗑 Delete</button>
-  </span>
-  <span class="sep"></span>
-  <span id="tbPlay" class="tbgroup">
-    <button id="startBtn" class="ib" title="Go to start (Home)">⏮</button>
-    <button id="playBtn" class="ib" title="Play / pause (space)">▶</button>
-    <span id="timecode">0:00.0 / 0:00</span>
-  </span>
-  <span class="grow"></span>
-  <label class="zoomlbl" title="Zoom the timeline in or out">− <input id="zoom" type="range" min="2" max="60" value="10"> +</label>
-  <span class="sep"></span>
-  <button id="saveBtn" title="Keep a dated copy of this version (⌘S)">Save a copy</button>
-  <button id="chatBtn" title="Ask Claude to change the edit (or hold the Option key and talk)">💬 Ask Claude</button>
-  <button id="makeBtn" class="primary" title="Make the finished video file">🎬 Make the video</button>
+      <div id="timeline">
+        <div id="tlInner">
+          <div id="ruler"></div>
+          <div class="row" id="rowText"></div>
+          <div class="row" id="rowOver"></div>
+          <div class="row" id="rowMain"></div>
+          <div class="row" id="rowSound"></div>
+          <div class="row" id="rowMusic"></div>
+          <div class="row" id="rowMusic2"></div>
+          <div id="beatTicks"></div>
+          <div id="playhead"></div>
+          <div id="dropMark"></div>
+          <div id="pins"></div>
+        </div>
+      </div>
+    </section>
+  </div>
 </div>
-
-<section id="timelineWrap">
-  <div id="rowLabels">
-    <div class="rl ruler-l"></div>
-    <div class="rl">Words</div>
-    <div class="rl">Over</div>
-    <div class="rl main-l">Main</div>
-    <div class="rl sound-l">Sound</div>
-    <div class="rl">Music</div>
-    <div class="rl">Music 2</div>
-  </div>
-  <div id="timeline">
-    <div id="tlInner">
-      <div id="ruler"></div>
-      <div class="row" id="rowText"></div>
-      <div class="row" id="rowOver"></div>
-      <div class="row" id="rowMain"></div>
-      <div class="row" id="rowSound"></div>
-      <div class="row" id="rowMusic"></div>
-      <div class="row" id="rowMusic2"></div>
-      <div id="playhead"></div>
-      <div id="dropMark"></div>
-      <div id="pins"></div>
-    </div>
-  </div>
-</section>
+<div id="beatPop" hidden></div><div id="shapePop" hidden></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="bgDarken" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="1" intercept="-0.12"/><feFuncG type="linear" slope="1" intercept="-0.12"/><feFuncB type="linear" slope="1" intercept="-0.12"/></feComponentTransfer></filter></svg>
 
 <div id="motionModal" hidden>
   <div class="mbox">
@@ -130,12 +146,6 @@
   </div>
 </div>
 
-<div id="chatBox" hidden>
-  <div class="chead"><b>Ask Claude</b><span class="info" data-tip="Hold the Option key and talk, let go to send. (Or click Ask Claude, talk, and click Send.) Claude sees what you have selected and where the red line is. While you talk or type, click spots on the timeline to point: a 📍 tag goes in your message right there. The rest of the time, clicks just move the red line and Space plays. Most answers take a few seconds; bigger changes take longer. Undo takes back Claude&#x27;s change.">ⓘ</span><span class="grow"></span><button id="chatClose" class="mini">✕</button></div>
-  <div id="chatLog"></div>
-  <div class="cin"><textarea id="chatIn" rows="3" placeholder="Like: tighten up the beach clips, or swap the song"></textarea>
-    <div class="cbtns"><button id="chatMic" title="Click, talk, click again">🎤 Talk</button><button id="chatSend" class="primary">Send</button></div></div>
-</div>
 <div id="projModal" hidden>
   <div class="phead">
     <button id="pBack" class="pnav" hidden>‹ My Projects</button>
