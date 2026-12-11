@@ -127,6 +127,12 @@ def safe(base, name):
 def photo_med(name):
     """1600 px upright JPG of a photo (made the first time it's asked for)."""
     out = MED / (name + ".jpg")
+    if not out.exists() and "@" in name:  # a freeze frame: "clip.MOV@3.25" is that clip's picture 3.25 s in
+        clip, at = name.rsplit("@", 1)
+        prev = safe(WORK / "preview", pathlib.Path(clip).stem + ".mp4")
+        subprocess.run([tools.ffmpeg(), "-v", "error", "-y", "-ss", str(float(at)), "-i", str(prev if prev.exists() else safe(MEDIA, clip)),
+                        "-frames:v", "1", "-q:v", "3", str(out)], capture_output=True)
+        return out
     if not out.exists():
         src = safe(MEDIA, name)
         with lock, tempfile.TemporaryDirectory() as d:
@@ -914,7 +920,7 @@ def cover(folder, video=""):
         return out
     if not first:
         return None
-    media = p.media / first["src"]
+    media = p.media / first["src"].split("@")[0]  # a freeze frame ("clip.MOV@3.2") shows its clip
     if not media.exists():
         return out if out.exists() else None
     out.parent.mkdir(parents=True, exist_ok=True)

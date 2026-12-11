@@ -120,8 +120,9 @@ def picture(src, dur, m, live, look=None):
 
 
 # Transitions that overlap the two pieces (Phase 2, 2026-12-02). "black" is a dip: fade out, then fade in.
-MOVING = ("slideleft", "slideright", "zoom", "wipe", "wiperight", "wipeup", "wipedown", "smoothleft", "smoothright", "circle")  # transitions that move or cut off the pictures
-XFADE = {"crossfade": "fade", "white": "fadewhite", "slideleft": "slideleft", "slideright": "slideright",
+MOVING = ("slideleft", "slideright", "slideup", "slidedown", "smoothup", "smoothdown", "zoom", "wipe", "wiperight", "wipeup", "wipedown", "smoothleft", "smoothright", "circle")  # transitions that move or cut off the pictures
+XFADE = {"crossfade": "fade", "white": "fadewhite", "slideleft": "slideleft", "slideright": "slideright", "slideup": "slideup", "slidedown": "slidedown",
+         "smoothup": "smoothup", "smoothdown": "smoothdown",
          "wipe": "wipeleft", "wiperight": "wiperight", "wipeup": "wipeup", "wipedown": "wipedown",
          "smoothleft": "smoothleft", "smoothright": "smoothright", "whip": "hblur", "zoom": "zoomin", "circle": "circleopen"}
 
@@ -352,6 +353,7 @@ def segment(items, i):
              "live_rule": 2 if it.get("live") or any(ov.get("live") for ov, _ in overs) else 0,
              # words: re-made when the banner/caption look changes (lower third, 2026-12-03)
              "frames_rule": 1,
+             **({"dip_in": pv["trans_color"]} if pv and pv.get("transition") == "black" and pv.get("trans_color") else {}),
              **({"moves_rule": 4} if it.get("moves") else {}),  # bump when the way whole pictures move changes
              **({"size": [W, H]} if (W, H) != (1920, 1080) else {}),  # pieces are cut to their exact number of frames (2026-12-03)
              "look": h((B.ROOT / "edits" / "overlay.html").read_text()) if any(tx.get("type") not in ANIM_TYPES + (FX,) for tx, _ in texts) else 0,
@@ -427,10 +429,12 @@ def segment(items, i):
                   f"[{cur}][o{k}]overlay={shift(tx)}:enable='between(t,{max(t0, lo.get(id(tx), 0.0)):.3f},{t1:.3f})'[v{k}]")
         cur, k = f"v{k}", k + 1
     vf = []
+    # a dip can be any color ("trans_color" on the clip before the change); plain fades go to black
+    dip = lambda o: ":c=0x" + o["trans_color"].lstrip("#") if o and o.get("transition") == "black" and o.get("trans_color") else ""
     if fi:
-        vf.append(f"fade=in:st=0:d={fi:.3f}")
+        vf.append(f"fade=in:st=0:d={fi:.3f}{dip(pv)}")
     if fo:
-        vf.append(f"fade=out:st={d - fo:.3f}:d={fo:.3f}")
+        vf.append(f"fade=out:st={d - fo:.3f}:d={fo:.3f}{dip(it)}")
     fc.append(f"[{cur}]{','.join(vf + ['format=yuv420p'])}[vout]")
     if has_audio:
         vol = it.get("volume", 1.0)

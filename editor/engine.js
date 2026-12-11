@@ -171,7 +171,7 @@
   /* ---------------- Marks (they draw themselves on) ---------------- */
   // Each drawn line is a path with pathLength 1 and data-d="from,to": the part of the draw time it draws in.
   const markFields = (extra = [], before = []) => [...before, F.color(), F.range('thick', 'Line', 0, 1, 0.05, 'pct', ['thin', 'thick']), ...extra,
-    F.range('w', 'Size', 8, 70, 1, '%'), F.range('speed', 'Draw time', 0.2, 2.5, 0.05, 'sec', ['quick', 'slow']), F.range('wobble', 'Hand wobble', 0, 1, 0.05, 'pct', ['neat', 'loose'])];
+    F.range('w', 'Size', 8, 70, 1, '%'), F.range('speed', 'Draw time', 0.2, 2.5, 0.05, 'sec', ['quick', 'slow']), F.range('wobble', 'Wobble', 0, 1, 0.05, 'pct', ['smooth', 'shaky, like by hand'])];
   const markSet = x => ({color: '#FFD23F', thick: 0.5, head: 0.6, speed: 0.8, wobble: 0.5, w: 26, stretch: 1, ...x});
   const stretchF = F.range('stretch', 'Stretch', 0.4, 2, 0.05, 'shape');
   const path = (d, k, at = '0,1', extra = '') => `<path data-d="${at}" pathLength="1" fill="none" stroke="${esc(k.color)}" stroke-width="${2 + k.thick * 6}" stroke-linecap="round" stroke-linejoin="round" ${extra} d="${d}"/>`;
@@ -179,7 +179,24 @@
     const s = 7 + k.head * 16 + k.thick * 5, a1 = ang + Math.PI * 0.82, a2 = ang - Math.PI * 0.82;
     return path(`M${(x + Math.cos(a1) * s).toFixed(1)} ${(y + Math.sin(a1) * s).toFixed(1)} L${x} ${y} L${(x + Math.cos(a2) * s).toFixed(1)} ${(y + Math.sin(a2) * s).toFixed(1)}`, k, at);
   };
-  const svg = (k, inner, ar = 0.75) => `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="width:calc(var(--dw) * ${k.w / 100});height:calc(var(--dw) * ${(k.w / 100) * ar * (k.stretch || 1)})" overflow="visible">${inner}</svg>`;
+  // Stretch makes the drawing taller or wider by moving its points, not by squashing the picture, so the line stays
+  // the same thickness all the way around and words keep their shape. (Squashing made the top and bottom thin.)
+  const stretchD = (d, f) => {  // multiply every y in an absolute path by f (arcs: their up-down radius too)
+    const parts = d.match(/[A-Za-z]|-?[\d.]+/g) || []; let out = '', cmd = '', n = 0;
+    parts.forEach(t => {
+      if (/[A-Za-z]/.test(t)) { cmd = t; n = 0; out += t; return; }
+      let v = +t;
+      if (cmd === 'A') { const j = n % 7; if (j === 1 || j === 6) v *= f; }
+      else if (cmd !== 'H' && cmd !== 'V' ? n % 2 === 1 : cmd === 'V') v *= f;
+      out += (out && /[\d.]$/.test(out) ? ' ' : '') + +v.toFixed(2); n++;
+    });
+    return out;
+  };
+  const svg = (k, inner, ar = 0.75) => {
+    const f = k.stretch || 1;
+    if (f !== 1) inner = inner.replace(/ d="([^"]*)"/g, (m, d) => ` d="${stretchD(d, f)}"`);
+    return `<svg viewBox="0 0 100 ${+(100 * f).toFixed(2)}" preserveAspectRatio="none" style="width:calc(var(--dw) * ${k.w / 100});height:calc(var(--dw) * ${(k.w / 100) * ar * f})" overflow="visible">${inner}</svg>`;
+  };
   const drawTick = (el, k, q) => {
     const p = clamp(q / (k.speed || 0.8), 0, 1);
     el.querySelectorAll('[data-d]').forEach(pa => {
@@ -203,7 +220,7 @@
   const ringShape = F.select('shape', 'Kind of circle', [['hand', 'Hand-drawn'], ['neat', 'Neat'], ['double', 'Twice around']]);
   mark('circle', 'Circle', 'Ring it', k => svg(k, ring(k, k.wobble), 1), {set: {shape: 'hand'}, before: [ringShape], extra: [stretchF]});
   mark('circlelbl', 'Circle with a label', 'Ring it', k => svg(k, ring(k, k.wobble) + `<text data-show=".8" x="98" y="2" fill="${esc(k.color)}" font-size="${14 * (k.lsize || 1)}" font-family="'Marker Felt','Comic Sans MS',cursive">${esc(k.a)}</text>`, 1),
-    {set: {shape: 'hand', a: 'look!'}, before: [F.text('a', 'Label'), ringShape], extra: [stretchF]});
+    {set: {shape: 'hand', a: 'look!', lsize: 1}, before: [F.text('a', 'Label'), ringShape], extra: [stretchF, F.range('lsize', 'Label size', 0.5, 4, 0.05, 'pct', ['small', 'big'])]});
   mark('box', 'Box', 'Ring it', k => {
     const w = k.wobble;
     const d = {neat: 'M6 6 L94 6 L94 94 L6 94 Z', round: 'M18 6 L82 6 Q94 6 94 18 L94 82 Q94 94 82 94 L18 94 Q6 94 6 82 L6 18 Q6 6 18 6',
@@ -225,7 +242,7 @@
     return `<path data-d="0,1" pathLength="1" fill="none" stroke="${c}" stroke-opacity=".6" stroke-width="${sw}" stroke-linecap="${cap}" d="M2 50 L98 ${50 - w * 4}"/>`;
   };
   // the highlighter can be made longer, taller and moved (Mark's note: it should reach past the words)
-  const hlFields = [F.color(), F.range('w', 'Length', 8, 90, 1, '%'), F.range('hgt', 'Height', 0, 1, 0.05, 'pct', ['thin', 'tall']), F.range('speed', 'Draw time', 0.2, 2.5, 0.05, 'sec', ['quick', 'slow']), F.range('wobble', 'Hand wobble', 0, 1, 0.05, 'pct', ['neat', 'loose'])];
+  const hlFields = [F.color(), F.range('w', 'Length', 8, 90, 1, '%'), F.range('hgt', 'Height', 0, 1, 0.05, 'pct', ['thin', 'tall']), F.range('speed', 'Draw time', 0.2, 2.5, 0.05, 'sec', ['quick', 'slow']), F.range('wobble', 'Wobble', 0, 1, 0.05, 'pct', ['smooth', 'shaky, like by hand'])];
   [['hlbar', 'Highlight bar', 'butt', false], ['highlighter', 'Highlighter', 'round', false], ['markerhl', 'Marker highlight', 'round', true]].forEach(([id, label, cap, rough]) =>
     mark(id, label, 'Under or over words', k => svg(k, hl(k, cap, rough), 0.18), {set: {w: 34, hgt: 0.4, wobble: id === 'hlbar' ? 0 : 0.4}, more: {fields: hlFields}}));
 

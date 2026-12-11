@@ -54,7 +54,11 @@ def photo_png(src):
     d.mkdir(parents=True, exist_ok=True)
     p = d / (src + ".png")
     if not reuse(p):
-        run(["qlmanage", "-t", "-s", "3200", "-o", str(d), str(MEDIA / src)])
+        if "@" in src:  # a freeze frame: "clip.MOV@3.25" is that clip's picture 3.25 s in
+            clip, at = src.rsplit("@", 1)
+            run(["ffmpeg", "-v", "error", "-y", "-ss", at, "-i", str(proxy(clip)), "-frames:v", "1", str(p)])
+        else:
+            run(["qlmanage", "-t", "-s", "3200", "-o", str(d), str(MEDIA / src)])
     return p
 
 

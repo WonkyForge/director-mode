@@ -40,7 +40,7 @@ def used(p):
             raise SystemExit(f"{name}.json has a mistake in it, so nothing was archived")
         for it in v.get("items", []):
             if it.get("src"):
-                files.add(it["src"])
+                files.add(it["src"].rsplit("@", 1)[0] if it.get("freeze") else it["src"])  # a freeze frame uses its clip
             for o in it.get("overlays") or []:
                 if o.get("src"):
                     files.add(o["src"])

@@ -20,8 +20,8 @@ const r1 = v => Math.round(v * 100) / 100;
 const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`; };
 const fmtShort = t => { const m = Math.floor(t / 60), s = Math.round(t - m * 60); return `${m}:${String(s).padStart(2, '0')}`; };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-const isPhoto = n => /\.(heic|jpe?g|png)$/i.test(n);
-const thumbURL = n => '/media/thumb/' + encodeURIComponent(n) + '.jpg';
+const isPhoto = n => /\.(heic|jpe?g|png)$/i.test(n) || /@[\d.]+$/.test(n);  // "clip.MOV@3.2" is a freeze frame's still
+const thumbURL = n => n.includes('@') ? photoURL(n) : '/media/thumb/' + encodeURIComponent(n) + '.jpg';
 const photoURL = n => '/media/photo/' + encodeURIComponent(n) + '.jpg';
 const prevURL = n => '/media/preview/' + encodeURIComponent(n.replace(/\.[^.]+$/, '')) + '.mp4';
 let idn = 1;
@@ -44,18 +44,37 @@ function r4(v) { return Math.round(v * 10000) / 10000; }
 /* ---------- transitions and color (Phase 2, 2026-12-02) ---------- */
 // Transitions that overlap two pieces. "black" is a dip (fade out, fade in), "cut" is nothing.
 const TRANS = [['cut', 'Straight cut'], ['crossfade', 'Mix (crossfade)'], ['black', 'Dip to black'], ['white', 'Dip to white'],
-  ['slideleft', 'Push left'], ['slideright', 'Push right'], ['wipe', 'Wipe left'], ['wiperight', 'Wipe right'], ['wipeup', 'Wipe up'], ['wipedown', 'Wipe down'],
-  ['smoothleft', 'Soft wipe left'], ['smoothright', 'Soft wipe right'], ['whip', 'Whip (blur)'], ['zoom', 'Zoom through'], ['circle', 'Circle open']];
-const OVERLAP = new Set(['crossfade', 'white', 'slideleft', 'slideright', 'wipe', 'wiperight', 'wipeup', 'wipedown', 'smoothleft', 'smoothright', 'whip', 'zoom', 'circle']);
-const TRANS_TAG = {crossfade: '⤫ mix', black: '◐ black', white: '○ white', slideleft: '← push', slideright: '→ push', wipe: '▌ wipe', wiperight: '▐ wipe', wipeup: '▀ wipe', wipedown: '▄ wipe',
-  smoothleft: '◧ soft', smoothright: '◨ soft', whip: '≋ whip', zoom: '⊕ zoom', circle: '◯ circle'};
+  ['slideleft', 'Push left'], ['slideright', 'Push right'], ['slideup', 'Push up'], ['slidedown', 'Push down'],
+  ['wipe', 'Wipe left'], ['wiperight', 'Wipe right'], ['wipeup', 'Wipe up'], ['wipedown', 'Wipe down'],
+  ['smoothleft', 'Soft wipe left'], ['smoothright', 'Soft wipe right'], ['smoothup', 'Soft wipe up'], ['smoothdown', 'Soft wipe down'],
+  ['whip', 'Whip (blur)'], ['zoom', 'Zoom through'], ['circle', 'Circle open']];
+const OVERLAP = new Set(['crossfade', 'white', 'slideleft', 'slideright', 'slideup', 'slidedown', 'wipe', 'wiperight', 'wipeup', 'wipedown',
+  'smoothleft', 'smoothright', 'smoothup', 'smoothdown', 'whip', 'zoom', 'circle']);
+const TRANS_TAG = {crossfade: '⤫ mix', black: '◐ dip', white: '○ dip', slideleft: '← push', slideright: '→ push', slideup: '↑ push', slidedown: '↓ push',
+  wipe: '← wipe', wiperight: '→ wipe', wipeup: '↑ wipe', wipedown: '↓ wipe', smoothleft: '← soft', smoothright: '→ soft', smoothup: '↑ soft', smoothdown: '↓ soft',
+  whip: '≋ whip', zoom: '⊕ zoom', circle: '◯ circle'};
+// The shelf and the side panel show kinds of transition; the direction (or the dip's color) is picked in the side panel.
+// The edit file still names the exact one (wipe, wiperight ...), so older videos keep working.
+const TRANS_KINDS = [
+  {id: 'cut', label: 'Straight cut', v: {'': 'cut'}}, {id: 'mix', label: 'Mix (crossfade)', v: {'': 'crossfade'}},
+  {id: 'dip', label: 'Dip to color', v: {'': 'black'}, also: ['white']},
+  {id: 'push', label: 'Push', v: {left: 'slideleft', right: 'slideright', up: 'slideup', down: 'slidedown'}},
+  {id: 'wipe', label: 'Wipe', v: {left: 'wipe', right: 'wiperight', up: 'wipeup', down: 'wipedown'}},
+  {id: 'soft', label: 'Soft wipe', v: {left: 'smoothleft', right: 'smoothright', up: 'smoothup', down: 'smoothdown'}},
+  {id: 'whip', label: 'Whip (blur)', v: {'': 'whip'}}, {id: 'zoom', label: 'Zoom through', v: {'': 'zoom'}}, {id: 'circle', label: 'Circle open', v: {'': 'circle'}}];
+const DIRS = [['left', 'Left'], ['right', 'Right'], ['up', 'Up'], ['down', 'Down']];
+const transKind = v => TRANS_KINDS.find(k => Object.values(k.v).includes(v) || (k.also || []).includes(v)) || TRANS_KINDS[0];
+const transDir = v => (Object.entries(transKind(v).v).find(e => e[1] === v) || [''])[0];
+const transName = it => it.transition === 'black' && it.trans_color ? 'Dip to color' : (TRANS.find(x => x[0] === it.transition) || TRANS[0])[1];
+const dipColor = it => it.transition === 'white' ? '#ffffff' : it.transition === 'black' ? (it.trans_color || '#000000') : '#000000';
 // Soft wipe (ffmpeg xfade smoothleft/smoothright): how much of the new picture shows across the frame, as a mask.
 // The new picture's share at x (0 to 1 across) is smoothstep(x + 2p - 1), mirrored for the right-hand one.
-function softMask(p, right) {
-  const ss = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, st = [];
-  for (let i = 0; i <= 20; i++) { const x = i / 20; st.push(`rgba(0,0,0,${ss((right ? 1 - x : x) + 2 * p - 1).toFixed(3)}) ${i * 5}%`); }
-  return `linear-gradient(to right,${st.join(',')})`;
+function softMask(p, kind) {  // smoothleft, smoothright, smoothup, smoothdown (up and down are the same down the frame)
+  const ss = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, st = [], flip = kind === 'smoothright' || kind === 'smoothdown';
+  for (let i = 0; i <= 20; i++) { const x = i / 20; st.push(`rgba(0,0,0,${ss((flip ? 1 - x : x) + 2 * p - 1).toFixed(3)}) ${i * 5}%`); }
+  return `linear-gradient(${kind === 'smoothup' || kind === 'smoothdown' ? 'to bottom' : 'to right'},${st.join(',')})`;
 }
+const SOFT = new Set(['smoothleft', 'smoothright', 'smoothup', 'smoothdown']);
 // Color sliders, each -1 to 1 (0 = untouched). The finished video uses the same numbers (edits/render.py color_filter).
 const hasColor = c => c && ['b', 'c', 'w', 's'].some(k => Math.abs(c[k] || 0) > 1e-3);
 function applyColor(wrap, c) {
@@ -797,8 +816,9 @@ function renderEffects() {
   else if (k.id === 'moves') h = '<div class="fxHead">Slow moves across a photo</div>' + MOVE_NAMES.map(([v, n]) => tileHTML('moves:' + v, n, '', 'On a photo')).join('') +
     '<div class="fxHead">Movements for words, marks, shapes, or a whole photo or clip</div>' + (window.FX_MOVES || []).map(m => tileHTML('fxmove:' + m.id, m.label, '<span>Aa</span>', m.when === 'in' ? 'Coming in' : m.when === 'out' ? 'Going out' : 'All along')).join('');
   else if (k.id === 'tricks') h = '<div class="fxHead">On a photo or clip</div>' + tileHTML('trick:punch', 'Punch in', '<span>⊕</span>', 'At a moment') +
-    `<div class="fxSoon">Freeze frame, Polaroid and photo drops come in a later 2.0 step.</div>`;
-  else if (k.id === 'trans') h = TRANS.map(([v, n]) => tileHTML('trans:' + v, n, `<span>${esc(TRANS_TAG[v] || '|')}</span>`)).join('');
+    tileHTML('trick:freeze', 'Freeze frame', '<span>❄</span>', 'On a clip') +
+    `<div class="fxSoon">Polaroid and photo drops come in a later 2.0 step.</div>`;
+  else if (k.id === 'trans') h = TRANS_KINDS.map(k => { const v = Object.values(k.v)[0]; return tileHTML('trans:' + v, k.label, `<span>${esc((TRANS_TAG[v] || '|').replace(/^[←→↑↓◐] /, ''))}</span>`); }).join('');
   else h = `<div class="fxSoon"><b>${esc(k.name)}</b> come in a later 2.0 step. ${esc(k.hint)}</div>` + (k.id === 'sounds' ? moreLinks('sounds') : '');
   g.innerHTML = h;
   // the new kinds show a real little picture of themselves (drawn by the engine, a moment in)
@@ -843,6 +863,11 @@ function playSample(fx, tile) {
     from = playhead; len = Math.max(2, Math.min(base.len, 4));
     S.words = {...JSON.parse(JSON.stringify(base)), id: 'sample', len, moves: [{...FX_MOVE_DEF, what: v, when: m.when}], _start: from};
     if (isFx(on)) S.hide = on.id;
+  } else if (kind === 'trick' && v === 'freeze') {
+    if (it.kind !== 'clip') it = P.items.find(x => x.kind === 'clip' && x._start >= it._start) || P.items.find(x => x.kind === 'clip');
+    if (!it) return status('Freeze frame goes on a video clip. Add a clip to see one.');
+    const fz = addFreeze(it, clamp(playhead - it._start, 0, it._dur)); layout();
+    from = Math.max(0, fz._start - 1.2); len = fz.dur + 2.2;
   } else if (kind === 'trick') {
     const at = r1(clamp(playhead - it._start, 0, Math.max(0, it._dur - 1.2)));
     it.moves = [...(it.moves || []), {what: 'punch', when: 'at', at, len: 0.8, close: 1.35, quick: 0.12}];
@@ -886,10 +911,16 @@ function dropEffect(fx, t, row) {
   }
   if (kind === 'trans') {
     if (P.items.indexOf(it) === P.items.length - 1 && v !== 'cut') return status('That\'s the last clip. Drop the transition on the clip before the change.');
-    commit(() => { it.transition = v; it.trans_len = it.trans_len || 0.5; sel = {type: 'item', id: it.id}; });
-    seek(Math.max(0, it._start + it._dur - 1)); return status('Transition: ' + TRANS.find(x => x[0] === v)[1]);
+    commit(() => { it.transition = v; delete it.trans_color; it.trans_len = it.trans_len || 0.5; sel = {type: 'item', id: it.id}; });
+    seek(Math.max(0, it._start + it._dur - 1)); return status('Transition: ' + transKind(v).label + (Object.keys(transKind(v).v).length > 1 ? '. Pick its direction in the side panel.' : transKind(v).id === 'dip' ? '. Pick its color in the side panel.' : ''));
   }
   if (kind === 'fx') return addFx(it, rest, t, row);
+  if (kind === 'trick' && v === 'freeze') {  // a freeze frame, right where it was dropped
+    if (it.kind !== 'clip') return status('Freeze frame goes on a video clip. Drop it on a clip.');
+    let fz; commit(() => { fz = addFreeze(it, t - it._start); sel = {type: 'item', id: fz.id}; });
+    seek(Math.max(0, fz._start - 1), true); if (!playing) togglePlay(true);
+    return status('Freeze frame: it holds this picture for 2 s while the music keeps playing. Change it in the side panel.');
+  }
   if (kind === 'trick') {  // Punch in, right where it was dropped
     const at = r1(clamp(t - it._start, 0, Math.max(0, it._dur - 0.5)));
     commit(() => { it.moves = [...(it.moves || []), {what: 'punch', when: 'at', at, len: 1, close: 1.35, quick: 0.12}]; sel = {type: 'item', id: it.id}; SECT.imoves = true; });
@@ -973,7 +1004,7 @@ function renderTimeline() {
     const trans = TRANS_TAG[it.transition] || '';
     m += `<div class="blk ${it.kind}${s ? ' sel' : ''}${glow.has(it.id) ? ' glow' : ''}" data-id="${it.id}" data-role="item" style="left:${L}px;width:${W}px;background-image:url('${thumbURL(it.src)}')">
       ${fi ? `<div class="fadeTri" style="left:0;width:${fi * pps}px"></div>` : ''}${fo ? `<div class="fadeTri out" style="right:0;width:${fo * pps}px"></div>` : ''}
-      <div class="lbl">${esc(it.src.replace(/\.[^.]+$/, ''))} · ${it._dur.toFixed(1)}s</div>${trans ? `<div class="tx">${trans}</div>` : ''}
+      <div class="lbl">${it.freeze ? '❄ Freeze' : esc(it.src.replace(/\.[^.]+$/, ''))} · ${it._dur.toFixed(1)}s</div>${trans ? `<div class="tx">${trans}</div>` : ''}
       <div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div>
       <div class="fh l" data-fade="in" title="Drag right to fade in from black" style="left:${Math.max(0, (it.fade_in || 0) * pps - 6)}px"></div><div class="fh r" data-fade="out" title="Drag left to fade out to black" style="right:${Math.max(0, (it.fade_out || 0) * pps - 6)}px"></div></div>`;
     if (it.kind === 'clip') snd += `<canvas class="wave" style="left:${L}px;width:${W - 1}px;height:30px" data-src="${esc(it.src)}" data-a="${it.in}" data-b="${it.out}" data-g="${Math.min(1.6, it.volume ?? 1)}"></canvas>`;
@@ -1626,7 +1657,7 @@ function renderFrame() {
   const shown = new Set();
   // overlapping transitions: the earlier item stays under (or beside) the later one while they overlap
   const prev = i0 > 0 && OVERLAP.has(P.items[i0 - 1].transition) && t < it._start + P.items[i0 - 1]._x ? P.items[i0 - 1] : null;
-  let black = 0, prevV = null;
+  let black = 0, prevV = null, dipCol = "#000";
   const show = (item, opacity, isActive) => {
     const lt = t - item._start; let wrap = null;
     if (item.kind === 'clip') {
@@ -1660,11 +1691,13 @@ function renderFrame() {
       if (kind === 'white') { b.style.opacity = p < 0.5 ? 0 : b.style.opacity; white = p < 0.5 ? p * 2 : 2 - p * 2; }
       else if (kind === 'slideleft') { tf(a, `translateX(${-p * 100}%)`); tf(b, `translateX(${(1 - p) * 100}%)`); }
       else if (kind === 'slideright') { tf(a, `translateX(${p * 100}%)`); tf(b, `translateX(${-(1 - p) * 100}%)`); }
+      else if (kind === 'slideup') { tf(a, `translateY(${-p * 100}%)`); tf(b, `translateY(${(1 - p) * 100}%)`); }
+      else if (kind === 'slidedown') { tf(a, `translateY(${p * 100}%)`); tf(b, `translateY(${-(1 - p) * 100}%)`); }
       else if (kind === 'wipe') b.style.clipPath = `inset(0 0 0 ${(1 - p) * 100}%)`;
       else if (kind === 'wiperight') b.style.clipPath = `inset(0 ${(1 - p) * 100}% 0 0)`;
       else if (kind === 'wipeup') b.style.clipPath = `inset(${(1 - p) * 100}% 0 0 0)`;
       else if (kind === 'wipedown') b.style.clipPath = `inset(0 0 ${(1 - p) * 100}% 0)`;
-      else if (kind === 'smoothleft' || kind === 'smoothright') { const m = softMask(p, kind === 'smoothright'); b.style.webkitMaskImage = m; b.style.maskImage = m; }
+      else if (SOFT.has(kind)) { const m = softMask(p, kind); b.style.webkitMaskImage = m; b.style.maskImage = m; }
       else if (kind === 'whip') {  // a mix with a sideways smear, strongest in the middle (ffmpeg hblur: a box blur up to half the frame wide)
         const pr = p <= 0.5 ? p * 2 : (1 - p) * 2, sd = (1 + stage.clientWidth / 2 * pr) / Math.sqrt(12);
         let f = $('#whipBlur');
@@ -1677,8 +1710,8 @@ function renderFrame() {
     }
     else show(it, 1, true);
     const lt = t - it._start, fi = effFadeIn(i0), fo = effFadeOut(i0);
-    if (fi && lt < fi) black = 1 - lt / fi;
-    if (fo && lt > it._dur - fo) black = Math.max(black, (lt - (it._dur - fo)) / fo);
+    if (fi && lt < fi) { black = 1 - lt / fi; if (prev && prev.transition === 'black' && prev.trans_color) dipCol = prev.trans_color; }
+    if (fo && lt > it._dur - fo) { black = Math.max(black, (lt - (it._dur - fo)) / fo); if (it.transition === 'black' && it.trans_color) dipCol = it.trans_color; }
     // preload the next clip
     const nx = P.items[i0 + 1];
     // load the next photo ahead of time (hidden), so it doesn't have to load the moment it comes on
@@ -1696,7 +1729,7 @@ function renderFrame() {
   }
   vids.forEach(v => { if (!shown.has(v)) { v._wrap.style.opacity = 0; if (!v.paused) v.pause(); } });
   photoEls.forEach(el => { if (!shown.has(el)) { el.style.opacity = 0; if (el._v && !el._v.paused) el._v.pause(); } });
-  $('#black').style.opacity = clamp(black, 0, 1);
+  $('#black').style.opacity = clamp(black, 0, 1); $('#black').style.background = dipCol;
   $('#white').style.opacity = clamp(white, 0, 1);
   // In a slide, zoom, wipe or circle, the words and pictures on top go with the clip they started on, the way the
   // finished video makes them (each clip is made with its own words and pictures, then the two are blended).
@@ -1773,12 +1806,14 @@ const setMask = (el, m) => { m = m || ''; if ((el.style.webkitMaskImage || '') !
 function transLook(kind, p) {
   if (kind === 'slideleft') return (s, W) => ({tf: `translateX(${r1(s === 'a' ? -p * W : (1 - p) * W)}px)`});
   if (kind === 'slideright') return (s, W) => ({tf: `translateX(${r1(s === 'a' ? p * W : -(1 - p) * W)}px)`});
+  if (kind === 'slideup') return (s, W, H) => ({tf: `translateY(${r1(s === 'a' ? -p * H : (1 - p) * H)}px)`});
+  if (kind === 'slidedown') return (s, W, H) => ({tf: `translateY(${r1(s === 'a' ? p * H : -(1 - p) * H)}px)`});
   if (kind === 'zoom') return (s, W, H) => s === 'a' ? {tf: `scale(${1 + p * 0.6})`, origin: `${W / 2}px ${H / 2}px`} : {};
   if (kind === 'wipe') return (s, W, H) => s === 'b' ? {clip: `polygon(${r1((1 - p) * W)}px 0px,${W}px 0px,${W}px ${H}px,${r1((1 - p) * W)}px ${H}px)`} : {};
   if (kind === 'wiperight') return (s, W, H) => s === 'b' ? {clip: `polygon(0px 0px,${r1(p * W)}px 0px,${r1(p * W)}px ${H}px,0px ${H}px)`} : {};
   if (kind === 'wipeup') return (s, W, H) => s === 'b' ? {clip: `polygon(0px ${r1((1 - p) * H)}px,${W}px ${r1((1 - p) * H)}px,${W}px ${H}px,0px ${H}px)`} : {};
   if (kind === 'wipedown') return (s, W, H) => s === 'b' ? {clip: `polygon(0px 0px,${W}px 0px,${W}px ${r1(p * H)}px,0px ${r1(p * H)}px)`} : {};
-  if (kind === 'smoothleft' || kind === 'smoothright') return s => s === 'b' ? {mask: softMask(p, kind === 'smoothright')} : {};
+  if (SOFT.has(kind)) return s => s === 'b' ? {mask: softMask(p, kind)} : {};
   if (kind === 'circle') return (s, W, H) => s === 'b' ? {clip: `circle(${r1(p * 0.75 * Math.sqrt((W * W + H * H) / 2))}px at ${W / 2}px ${H / 2}px)`} : {};
   return null;
 }
@@ -1873,6 +1908,19 @@ function renderInspector() {
   if (isFx(pieceById(sel.pid))) return renderFxPanel(el, it, pieceById(sel.pid));
   if (sel.type === 'over') return renderOverPanel(el, it);
   const isClip = it.kind === 'clip';
+  if (it.freeze) {
+    const [clip, at] = it.src.split('@');
+    let h = head('Freeze frame', 'The clip stops on this picture, then goes on. Change how long it holds here, or drag its end on the timeline.', '❄', 'item') +
+      `<div class="sub">From ${esc(clip.replace(/\.[^.]+$/, ''))} at ${(+at).toFixed(1)} s · ${it._dur.toFixed(1)} s</div>` +
+      field('How long', `<input type="number" step="0.1" min="0.3" data-f="dur" value="${it.dur}"> s`) +
+      field('Stop the music while frozen', `<button class="switch${it.music === 0 ? ' on' : ''}" data-fzmusic title="Stop the music while frozen"></button>`);
+    let fd = field('Into the next', `<select data-tkind>${TRANS_KINDS.map(k => `<option value="${k.id}"${transKind(it.transition || 'cut') === k ? ' selected' : ''}>${k.label}</option>`).join('')}</select>`);
+    h += sect('fades', 'Fades and transitions', fd + (it.transition && it.transition !== 'cut' ? field('Length', `<input type="number" step="0.1" min="0.2" max="3" data-f="trans_len" value="${it.trans_len}"> s`) : ''));
+    const ims = it.moves || [];
+    h += sect('imoves', 'Movements' + (ims.length ? '<span class="dot"></span>' : ''), movesHTML(ims, ITEM_MOVES), {extra: ims.length || ''});
+    h += colorGroup(it.color, 'item');
+    el.innerHTML = h; return;
+  }
   let h = head(it.src.replace(/\.[^.]+$/, ''), isClip
     ? 'Double-click the clip on the timeline to pick the part you want, or to zoom and move the picture. Drag its ends on the timeline to trim.'
     : 'Double-click the photo on the timeline to zoom and slowly move the picture.', isClip ? '🎞' : '🖼', 'item') +
@@ -1888,7 +1936,13 @@ function renderInspector() {
   h += sect('sound', '🔊 Sound', snd, {open: SECT.sound ?? true, tipText: '"Music here" makes the music louder or quieter during just this piece. 0% makes it silent here.'});
   let fd = field('Fade in', `<input type="number" step="0.1" min="0" max="5" data-f="fade_in" value="${it.fade_in || 0}"> s`) +
     field('Fade out', `<input type="number" step="0.1" min="0" max="5" data-f="fade_out" value="${it.fade_out || 0}"> s`) +
-    field('Into the next', `<select data-f="transition">${TRANS.map(([v, l]) => `<option value="${v}"${it.transition === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`);
+    field('Into the next', `<select data-tkind>${TRANS_KINDS.map(k => `<option value="${k.id}"${transKind(it.transition || 'cut') === k ? ' selected' : ''}>${k.label}</option>`).join('')}</select>`);
+  const tk = transKind(it.transition || 'cut');
+  if (Object.keys(tk.v).length > 1) fd += field('Direction', `<select data-tdir>${DIRS.filter(d => tk.v[d[0]]).map(([d, l]) => `<option value="${d}"${transDir(it.transition) === d ? ' selected' : ''}>${l}</option>`).join('')}</select>`);
+  if (tk.id === 'dip') {
+    const dc = dipColor(it), pick = dc !== '#000000' && dc !== '#ffffff';
+    fd += field('Color', `<select data-tcol><option value="#000000"${dc === '#000000' ? ' selected' : ''}>Black</option><option value="#ffffff"${dc === '#ffffff' ? ' selected' : ''}>White</option><option value="pick"${pick ? ' selected' : ''}>Another color…</option></select>${pick ? `<input type="color" data-tcolpick value="${dc}" title="Pick the color">` : ''}`);
+  }
   if (it.transition !== 'cut') fd += field('Length', `<input type="number" step="0.1" min="0.2" max="3" data-f="trans_len" value="${it.trans_len}"> s`);
   const fadeOn = it.fade_in || it.fade_out || (it.transition && it.transition !== 'cut');
   h += sect('fades', 'Fades and transitions' + (fadeOn ? '<span class="dot"></span>' : ''), fd, {tipText: 'Fades go to and from black. You can also drag the small white tabs at the top corners of a clip on the timeline.'});
@@ -1905,8 +1959,8 @@ function renderInspector() {
       <div class="row2"><input type="text" data-t="a" value="${esc(tx.a)}" placeholder="${tx.type === 'title' ? 'Small yellow line' : 'Main words'}"></div>
       <div class="row2"><input type="text" data-t="b" value="${esc(tx.b)}" placeholder="${tx.type === 'caption' ? 'Second line (yellow, optional)' : tx.type === 'title' ? 'BIG WORD' : 'Small line (optional)'}"></div>
       ${tx.type === 'title' ? `<div class="row2"><input type="text" data-t="c" value="${esc(tx.c)}" placeholder="Bottom line"></div>` : ''}`}
-      <div class="row2">Shows at <input type="number" step="0.1" data-t="start" value="${tx.start}"> for <input type="number" step="0.1" min="0.5" data-t="len" value="${tx.len}"> s</div>
-      <div class="row2 note">${rowName(p.row)}${p.pos ? ` · moved on the picture <button class="link" data-unpos="${k}">put it back</button>` : ' · drag it on the picture to move it'}</div>${byClaude(p)}</div>`;
+      <div class="row2">Starts at <input type="number" step="0.1" data-t="start" value="${tx.start}" title="Seconds after this clip starts"> s, lasts <input type="number" step="0.1" min="0.5" data-t="len" value="${tx.len}"> s</div>
+      ${posHTML(p.pos || {x: 0.5, y: 0.5}, {x: 0.5, y: 0.5}, 'data-tpos', `data-unpos="${k}"`)}<div class="row2 note">${rowName(p.row)}</div>${byClaude(p)}</div>`;
   });
   w += `<div class="row2"><select class="mini" data-add-any><option value="">+ Add words…</option><option value="caption">Caption</option><option value="banner">Section banner</option><option value="title">Title card</option><option value="next">Up next card</option>${Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => `<option value="anim:${v}">✨ ${esc(st.label)}</option>`).join('')}</select></div>`;
   const nT = mine.length;
@@ -1957,22 +2011,37 @@ function renderFxPanel(el, it, p) {
     if (f.show && !f.show(k)) return;
     main += f.t === 'size' ? fxControl(f, {size: pos.size}, 'data-fxp="size"') : fxControl(f, k, `data-fxk="${f.k}"`);
   });
-  main += field('Shows at', `<input type="number" step="0.1" data-fxt="off" value="${p.off}"> s`) + field('For', `<input type="number" step="0.1" min="0.3" data-fxt="len" value="${p.len}"> s`);
-  main += `<div class="note">${p.pos && (p.pos.x !== kd.pos.x || p.pos.y !== kd.pos.y) ? `Moved on the picture. <button class="link" data-fxhome>Put it back</button>` : kd.full ? '' : 'Drag it on the picture to move it.'}</div>`;
+  main += field('Starts at', `<input type="number" step="0.1" data-fxt="off" value="${p.off}" title="Seconds after the clip under it starts"> s`) + field('Lasts', `<input type="number" step="0.1" min="0.3" data-fxt="len" value="${p.len}"> s`);
+  if (!kd.full) main += posHTML(pos, kd.pos, 'data-fxpos', 'data-fxhome');
   h += `<div class="card plain">${main}</div>`;
   const mv = movesHTML(moves, FX_MOVES);
   h += sect('fxmoves', 'Movements', mv, {open: SECT.fxmoves ?? true, extra: moves.length || '', tipText: 'How it comes in, goes out, or keeps moving. You can also drag a movement from Effects › Movements onto it on the timeline.'});
   el.innerHTML = h + byClaude(p);
 }
-// the movement cards (words, marks and shapes, and whole photos and clips): list = the moves that fit
+// Where words, a mark or a shape sits: 0, 0 is its usual spot; the numbers are parts of the frame in %, right and up are plus.
+function posHTML(pos, home, attr, reset) {
+  const x = Math.round((pos.x - home.x) * 100), y = Math.round((home.y - pos.y) * 100);
+  return field('Spot', `<span class="spot">↔ <input type="number" step="1" ${attr}="x" value="${x}" title="Left and right, in % of the frame (right is plus)"> ↕ <input type="number" step="1" ${attr}="y" value="${y}" title="Up and down, in % of the frame (up is plus)"></span>${x || y ? `<button class="link" ${reset}>Reset</button>` : ''}`) +
+    `<div class="note">0, 0 is its usual spot. Drag it on the picture to move it.</div>`;
+}
+// the movement cards (words, marks and shapes, and whole photos and clips): list = the moves that fit.
+// Three folded groups, Coming in, All along and Going out (and At a moment for photo tricks), each with its own + Add.
+const MV_WHEN = [['in', 'Coming in'], ['all', 'All along'], ['out', 'Going out'], ['at', 'At a moment']];
 function movesHTML(moves, list) {
-  let mv = '';
-  moves.forEach((m, i) => {
-    const mm = {...FX_MOVE_DEF, ...m};
-    mv += `<div class="card plain mv"><div class="row2"><select data-mv="${i}" data-mk="what">${list.map(x => `<option value="${x.id}"${x.id === m.what ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select><button class="trash" data-mvdel="${i}" title="Take this movement off">${TRASH}</button></div>` +
-      moveFields(mm).filter(f => list === FX_MOVES || f.k !== 'from').map(f => fxControl(f, mm, `data-mv="${i}" data-mk="${f.k}"`)).join('') + '</div>';
-  });
-  return mv + `<div class="row2"><select class="mini" data-mvadd><option value="">+ Add a movement…</option>${['in', 'out', 'all', 'at'].filter(w => list.some(x => x.when === w)).map(w => `<optgroup label="${w === 'in' ? 'Coming in' : w === 'out' ? 'Going out' : w === 'all' ? 'All along' : 'At a moment'}">${list.filter(x => x.when === w).map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
+  return MV_WHEN.filter(([w]) => list.some(x => x.when === w)).map(([w, name]) => {
+    const opts = list.filter(x => x.when === w);
+    let mv = '';
+    moves.forEach((m, i) => {
+      if ((m.when || 'in') !== w) return;
+      const mm = {...FX_MOVE_DEF, ...m};
+      const own = opts.some(x => x.id === m.what) ? opts : [list.find(x => x.id === m.what) || {id: m.what, label: m.what}, ...opts];
+      mv += `<div class="card plain mv"><div class="row2"><select data-mv="${i}" data-mk="what">${own.map(x => `<option value="${x.id}"${x.id === m.what ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select><button class="trash" data-mvdel="${i}" title="Take this movement off">${TRASH}</button></div>` +
+        moveFields(mm).filter(f => f.k !== 'when' && (list === FX_MOVES || f.k !== 'from')).map(f => fxControl(f, mm, `data-mv="${i}" data-mk="${f.k}"`)).join('') + '</div>';
+    });
+    const n = moves.filter(m => (m.when || 'in') === w).length;
+    mv += `<div class="row2"><select class="mini" data-mvadd><option value="">+ Add ${name.toLowerCase()}…</option>${opts.map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select></div>`;
+    return sect('mv_' + w, name, mv, {extra: n || ''});
+  }).join('');
 }
 // what the movement cards are working on: the selected words, mark or shape, or else the selected photo or clip
 function mvTarget() {
@@ -2011,6 +2080,7 @@ function fxPanelChange(t, value) {
     if (f && f.t === 'color') { const d = t.closest('details'); if (d) { d.querySelector('summary i').style.background = p.set[key]; d.querySelector('summary span').textContent = p.set[key]; } }
     if (f && (f.t === 'select' || f.t === 'toggle')) renderInspectorSoon();
   } else if (t.dataset.fxp) p.pos = {...fxPos(p), size: v};
+  else if (t.dataset.fxpos) { const h = FXK(p.what).pos; p.pos = {...fxPos(p), [t.dataset.fxpos]: r4(t.dataset.fxpos === 'x' ? h.x + v / 100 : h.y - v / 100)}; }
   else if (t.dataset.fxt) { if (t.dataset.fxt === 'off') p.off = v; else p.len = Math.max(0.3, v); layout(); renderTimeline(); }
   else if (t.dataset.mv !== undefined) {
     const i = +t.dataset.mv, ms = JSON.parse(JSON.stringify(fxMoves(p))), key = t.dataset.mk; if (!ms[i]) return true;
@@ -2069,8 +2139,8 @@ function renderOverPanel(el, it) {
   if (!ov) { sel = {type: 'item', id: it.id}; return renderInspector(); }
   let h = head(ov.src.replace(/\.[^.]+$/, ''), 'This covers part of the clip under it while that clip\'s sound keeps going. Double-click it on the timeline to zoom and move the picture.', '⧉', 'over') +
     `<div class="sub">${rowName(ov.row)} · on top of ${esc(it.src.replace(/\.[^.]+$/, ''))}</div><div class="card plain" data-ok="${k}">` +
-    field('Shows at', `<input type="number" step="0.1" data-o="start" value="${ov.off}"> s`) +
-    field('For', `<input type="number" step="0.1" min="0.5" data-o="len" value="${ov.len}"> s`) +
+    field('Starts at', `<input type="number" step="0.1" data-o="start" value="${ov.off}" title="Seconds after the clip under it starts"> s`) +
+    field('Lasts', `<input type="number" step="0.1" min="0.5" data-o="len" value="${ov.len}"> s`) +
     (isPhoto(ov.src) ? '' : field('Starts in video', `<input type="number" step="0.1" min="0" data-o="in" value="${ov.in || 0}"> s`)) +
     (LIVE[ov.src] ? field('Live Photo clip', `<input type="checkbox" data-olive${ov.live ? ' checked' : ''}>`) : '') +
     `<div class="pair"><button data-motion-over="${k}">${MICON} Move the picture</button></div></div>`;
@@ -2325,6 +2395,17 @@ $('#inspector').addEventListener('input', e => {
   }
   if (t.dataset.live !== undefined) { if (t.checked) { it.live = true; it.dur = liveLen(it.src); } else delete it.live; refresh(); return; }
   if (t.dataset.olive !== undefined) { const ov = pieceById(t.closest('.card').dataset.ok); if (t.checked) { ov.live = true; ov.len = liveLen(ov.src); } else delete ov.live; refresh(); return; }
+  if (t.dataset.tkind !== undefined || t.dataset.tdir !== undefined || t.dataset.tcol !== undefined || t.dataset.tcolpick !== undefined) {  // transition kind, direction, dip color
+    if (t.dataset.tkind !== undefined) { const k = TRANS_KINDS.find(x => x.id === t.value) || TRANS_KINDS[0]; it.transition = k.v[transDir(it.transition)] || Object.values(k.v)[0]; delete it.trans_color; it.trans_len = it.trans_len || 0.5; }
+    else if (t.dataset.tdir !== undefined) it.transition = transKind(it.transition).v[t.value] || it.transition;
+    else {
+      const c = t.dataset.tcolpick !== undefined ? t.value : t.value === 'pick' ? (it.trans_color || '#d23a3a') : t.value;
+      if (c === '#ffffff') { it.transition = 'white'; delete it.trans_color; } else { it.transition = 'black'; if (c === '#000000') delete it.trans_color; else it.trans_color = c; }
+    }
+    layout(); renderTimeline(); renderFrame(); changed();
+    if (t.dataset.tcolpick === undefined) renderInspector();
+    return;
+  }
   if (t.dataset.f) {
     const f = t.dataset.f; let v = t.type === 'number' || t.type === 'range' ? +t.value : t.value;
     if (f === 'in') v = clamp(v, 0, it.out - 0.3);
@@ -2341,6 +2422,13 @@ $('#inspector').addEventListener('input', e => {
   }
   if (t.dataset.addAnim !== undefined && it && t.value) { const v = t.value; t.value = ''; addWords(it, 'anim:' + v, playhead); return; }
   const card = t.closest('.card');
+  if (t.dataset.tpos) {  // the Spot numbers on a words card
+    const p = pieceById(card.dataset.tk); if (!p) return;
+    const v = +t.value || 0, q = {x: 0.5, y: 0.5, ...(p.pos || {})};
+    q[t.dataset.tpos] = r4(t.dataset.tpos === 'x' ? 0.5 + v / 100 : 0.5 - v / 100);
+    if (Math.abs(q.x - 0.5) < 1e-4 && Math.abs(q.y - 0.5) < 1e-4) delete p.pos; else p.pos = q;
+    renderFrame(); changed(); return;
+  }
   if (t.dataset.t) {
     const p = pieceById(card.dataset.tk); if (!p) return;
     const f = t.dataset.t, v = t.type === 'number' ? +t.value : t.value;
@@ -2362,6 +2450,7 @@ $('#inspector').addEventListener('input', e => {
 $('#inspector').addEventListener('click', e => {
   const t = e.target.closest('button') || e.target, it = sel && findItem(sel.id);
   if (t.dataset.tour !== undefined) return startTour();
+  if (t.dataset.fzmusic !== undefined && it) { commit(() => { if (it.music === 0) delete it.music; else it.music = 0; }); return; }
   if (t.dataset.trash) {  // the red trash can at the top of the panel
     if (t.dataset.trash === 'item' && sel) sel = {type: 'item', id: sel.id};
     return del();
@@ -2407,6 +2496,23 @@ $('#inspector').addEventListener('click', e => {
 });
 
 /* ---------- split / delete ---------- */
+// A freeze frame: the clip stops on one picture for a while (a photo made from that moment), then goes on.
+// The clip is cut in two around it. Music keeps playing unless "Stop the music while frozen" is on (music: 0).
+function addFreeze(it, at) {
+  at = clamp(at, 0, it._dur); const s0 = r2(it.in + at);
+  const fz = {id: newId(), kind: 'photo', src: `${it.src}@${s0}`, dur: 2, freeze: true, motion: MOVES.still()};
+  const i = P.items.indexOf(it);
+  if (at < 0.3) P.items.splice(i, 0, fz);
+  else if (at > it._dur - 0.3) { fz.transition = it.transition; fz.trans_len = it.trans_len; it.transition = 'cut'; P.items.splice(i + 1, 0, fz); }
+  else {
+    const b = JSON.parse(JSON.stringify(it, (k, v) => k.startsWith('_') ? undefined : v)); b.id = newId();
+    b.in = s0; it.out = s0;
+    PCS().forEach(p => { if (p.at === it.id && p.off >= at) { p.at = b.id; p.off = r2(p.off - at); } });
+    it.fade_out = 0; it.transition = 'cut'; b.fade_in = 0; delete b.moves;
+    P.items.splice(i + 1, 0, fz, b);
+  }
+  layout(); return fz;
+}
 function split() {
   const it = itemAt(playhead); if (!it) return;
   const at = playhead - it._start; if (at < 0.3 || at > it._dur - 0.3) { status('Move the red line inside a clip first'); return; }
