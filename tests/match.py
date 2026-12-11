@@ -136,7 +136,7 @@ def moments(page):
       (P.pieces || []).forEach(p => {  // 2.0: words and pictures on the Words and Over rows
         const n = `${p.row}${p.at ? ' on ' + p.at : ''}`, s = p.set || {};
         if (/^words/.test(p.row)) add(p._start + Math.min(p.len * 0.6, Math.max(0, p.len - 0.5)), n + `, words "${s.b || s.a || p.what}"`);
-        else add(p._start + p.len / 2, n + `, ${p.src} on top`);
+        else add(p._start + p.len / 2, n + `, ${p.src || p.what} on top`);
       });
       return out.sort((a, b) => a[0] - b[0]);
     }""")

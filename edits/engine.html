@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Draws one 2.0 piece (editor/engine.js: words, marks, shapes) on a see-through page the size of the video.
+     edits/render.py opens this, calls show(piece), then pose(t) for every frame and saves a picture of each. -->
+<style>*{margin:0;padding:0;box-sizing:border-box}html,body{overflow:hidden;background:transparent}</style>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800;900&family=Noto+Sans+SC:wght@700&display=swap" rel="stylesheet">
+<script src="../editor/engine.js"></script>
+</head><body><div id="root"></div>
+<script>
+// same frame rule as edits/anim.html: the piece is drawn on a 1920-wide frame (1280 for tall and square) and scaled to the video
+const q = new URLSearchParams(location.search), W = +q.get('w') || 1920, H = +q.get('h') || 1080, DW = W / H >= 1.5 ? 1920 : 1280, DH = Math.round(DW * H / W);
+const R = document.getElementById('root');
+document.documentElement.style.width = document.body.style.width = W + 'px'; document.documentElement.style.height = document.body.style.height = H + 'px';
+Object.assign(R.style, {position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: `scale(${W / DW})`});
+const css = document.createElement('style'); css.textContent = fxCSS(); document.head.appendChild(css);
+window.show = async piece => { window.pose = buildFx(R, piece, DW, DH); await document.fonts.ready; return true; };
+</script></body></html>

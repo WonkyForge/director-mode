@@ -9,11 +9,13 @@ only used when "at" is gone.
   maker (edits/render.py) does it before making the video, so there's one way of doing things. Words or
   pictures Claude writes the old way get turned into pieces the same way.
 - lower(proj, starts): the other way, for the video maker: puts each piece back on the item it plays over,
-  in the shape render.py already draws. (Until the Stage 3 drawing engine, the kinds of words are the 1.x ones.)
+  in the shape render.py already draws. Kinds from the 2.0 drawing engine go on as {"type": "engine", "fx": piece}.
 
 starts: {item id: seconds from the start of the video} (from render.layout). Only used to put pieces that
 overlap in time on separate rows (Words 2, Over 2...).
 """
+import pathlib
+import re
 
 PHOTO = (".heic", ".jpg", ".jpeg", ".png")
 TEXT_KEYS = ("a", "b", "c")
@@ -104,6 +106,17 @@ def row_order(row):
     return (0 if kind == "over" else 1, int(num or 1))
 
 
+# Pieces the 1.x code draws: the plain words (caption, banner, title, next), the animated titles in editor/titles.js,
+# and photos and videos on top. Every other kind is drawn by the 2.0 drawing engine (editor/engine.js, render.fx_piece).
+FX_TYPE = "engine"
+_ROOT = pathlib.Path(__file__).resolve().parent.parent
+OLD_KINDS = {"caption", "banner", "title", "next", "photo", "video"} | set(re.findall(r"STYLES\.(\w+)\s*=", (_ROOT / "editor" / "titles.js").read_text()))
+
+
+def is_fx(p):
+    return bool(p.get("what")) and p["what"] not in OLD_KINDS
+
+
 def lower(proj, starts):
     """Put pieces back on items as texts and overlays (start = seconds into that item), for render.py."""
     items = proj.get("items") or []
@@ -118,7 +131,11 @@ def lower(proj, starts):
         rel = p.get("off", 0) if p.get("at") == it["id"] else round(t - starts.get(it["id"], 0), 3)
         row = p.get("row", "words")
         z = {"_z": row_order(row)[1] - 1} if row_order(row)[1] > 1 else {}  # Words 2 draws over Words, wherever each starts
-        if row_kind(row) == "words":
+        if is_fx(p):  # 2.0 drawing engine (editor/engine.js): drawn by render.fx_piece
+            fx = {k: p[k] for k in ("what", "len", "set", "pos", "moves") if k in p}
+            entry = {"type": FX_TYPE, "fx": fx, "start": rel, "len": p.get("len", 3), **z}
+            it["texts" if row_kind(row) == "words" else "overlays"].append(entry)
+        elif row_kind(row) == "words":
             tx = {"type": p.get("what", "caption"), "start": rel, "len": p.get("len", 3), **(p.get("set") or {}), **z}
             for k in ("pos", "by"):
                 if k in p:

@@ -195,7 +195,7 @@ class H(BaseHTTPRequestHandler):
         try:
             if p in ("/", "/index.html"):
                 return self.send_file(EDITOR / "index.html")
-            if p in ("/app.js", "/style.css", "/favicon.svg", "/titles.js", "/cover-blank.svg"):
+            if p in ("/app.js", "/style.css", "/favicon.svg", "/titles.js", "/engine.js", "/cover-blank.svg"):
                 return self.send_file(EDITOR / p[1:])
             if p.startswith("/fonts/") and "/" not in p[7:] and p.endswith(".otf"):
                 return self.send_file(EDITOR / "fonts" / p[7:])

@@ -168,6 +168,44 @@ def anim_title(tx):
     return p
 
 
+FX = "engine"  # pieces.lower() marks 2.0 drawing-engine pieces with this type
+
+
+def fx_piece(fx):
+    """A 2.0 piece (editor/engine.js: words, marks, shapes) as a see-through video (made once, then remembered).
+    Opens edits/engine.html in a hidden browser, poses the piece at every frame and saves the pictures.
+    The preview draws it with the same engine.js, so the two match."""
+    eng = (B.ROOT / "editor" / "engine.js").read_text()
+    p = B.WORK / "fx_pieces" / f"{h([fx, eng, W, H])}.mov"
+    if B.reuse(p):
+        return p
+    p.parent.mkdir(parents=True, exist_ok=True)
+    from playwright.sync_api import sync_playwright
+    import tempfile
+    n = max(1, int(round(fx.get("len", 3) * FPS)))
+    with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
+        br = pw.chromium.launch(args=["--mute-audio"])
+        pg = br.new_page(viewport={"width": W, "height": H})
+        pg.goto((B.ROOT / "edits" / "engine.html").as_uri() + f"?w={W}&h={H}")
+        pg.evaluate("p => show(p)", fx)
+        for f in range(n):
+            pg.evaluate(f"pose({f / FPS})")
+            pg.screenshot(path=f"{d}/{f:05d}.png", omit_background=True)
+        br.close()
+        run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", f"{d}/%05d.png", "-c:v", "qtrle", "-pix_fmt", "argb", str(p)])
+    return p
+
+
+def fx_layer(fx, a, k, cur, cmd, fc):
+    """Lay a drawing-engine piece that starts a seconds into this segment over the picture so far."""
+    mov = fx_piece(fx)
+    skip, t0 = max(0.0, -a), max(0.0, a)
+    cmd += ["-ss", f"{skip:.3f}", "-i", str(mov)]
+    fc.append(f"[{k}:v]format=rgba,setpts=PTS-STARTPTS+{t0:.3f}/TB[o{k}];"
+              f"[{cur}][o{k}]overlay=0:0:eof_action=pass:enable='gte(t,{t0:.3f})'[v{k}]")
+    return f"v{k}", k + 1
+
+
 _SOUND = {}
 
 
@@ -232,9 +270,11 @@ def segment(items, i):
              # words: re-made when the banner/caption look changes (lower third, 2026-12-03)
              "frames_rule": 1,
              **({"size": [W, H]} if (W, H) != (1920, 1080) else {}),  # pieces are cut to their exact number of frames (2026-12-03)
-             "look": h((B.ROOT / "edits" / "overlay.html").read_text()) if any(tx.get("type") not in ANIM_TYPES for tx, _ in texts) else 0,
+             "look": h((B.ROOT / "edits" / "overlay.html").read_text()) if any(tx.get("type") not in ANIM_TYPES + (FX,) for tx, _ in texts) else 0,
              # animated titles: re-made when their style in titles.js changes (thank-you order, 2026-12-03)
-             "anim_look": h((B.ROOT / "editor" / "titles.js").read_text()) if any(tx.get("type") in ANIM_TYPES for tx, _ in texts) else 0})
+             "anim_look": h((B.ROOT / "editor" / "titles.js").read_text()) if any(tx.get("type") in ANIM_TYPES for tx, _ in texts) else 0,
+             # 2.0 drawing-engine pieces: re-made when editor/engine.js changes
+             **({"fx_look": h((B.ROOT / "editor" / "engine.js").read_text())} if any(o.get("type") == FX for o, _ in texts + overs) else {})})
     out = SEG / f"{key}.mp4"
     if B.reuse(out):
         return out
@@ -263,6 +303,9 @@ def segment(items, i):
         fc.append(f"[v0]{color_filter(it['color'])}[vc]")
         cur = "vc"
     for ov, a in overs:
+        if ov.get("type") == FX:  # a mark or shape (2.0 drawing engine)
+            cur, k = fx_layer(ov["fx"], a, k, cur, cmd, fc)
+            continue
         if pathlib.Path(ov["src"]).suffix.lower() in (".mov", ".mp4", ".m4v"):  # a video cutaway: no sound (2026-12-03)
             mp4 = moving_video(B.proxy(ov["src"]), ov.get("in", 0), ov["len"], ov.get("motion"), look=look_of(ov))  # the proxy has normal (non-HDR) colors
         else:
@@ -274,6 +317,9 @@ def segment(items, i):
         fc.append(f"[{k}:v]{cf + ',' if cf else ''}setpts=PTS-STARTPTS+{t0:.3f}/TB[c{k}];[{cur}][c{k}]overlay=eof_action=pass:enable='gte(t,{t0:.3f})'[v{k}]")
         cur, k = f"v{k}", k + 1
     for tx, a in texts:
+        if tx.get("type") == FX:  # 2.0 drawing-engine words
+            cur, k = fx_layer(tx["fx"], a, k, cur, cmd, fc)
+            continue
         if tx.get("type") in ANIM_TYPES:  # animated title: its own see-through video, does its own in and out
             mov = anim_title(tx)
             skip = max(0.0, -a)
