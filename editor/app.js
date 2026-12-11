@@ -559,15 +559,16 @@ function describe(beforeStr, afterStr) {
   const on = p => { const i = b.items.findIndex(x => x.id === p.at); return i >= 0 ? ' on ' + what(b.items[i], i) : ''; };
   const same = (p, q) => J({...p, start: 0}) === J({...q, start: 0});
   (b.pieces || []).forEach(p => {
-    const q = PA.get(p.id), w = rowKind(p.row) === 'words';
-    if (!q) return out.push((w ? 'added words' : 'added a picture on top') + on(p));
+    const q = PA.get(p.id), w = rowKind(p.row) === 'words', fx = isFx(p) ? fxName(p).toLowerCase() : '';
+    if (!q) return out.push((fx ? 'added a ' + fx : w ? 'added words' : 'added a picture on top') + on(p));
+    if (fx && !same(p, q)) return out.push((J(p.moves) !== J(q.moves) ? 'changed how the ' + fx + ' moves' : J(p.pos) !== J(q.pos) ? 'moved the ' + fx + ' on the screen' : 'changed the ' + fx) + on(p));
     if (same(p, q)) return;
     if (w && (J(p.set) !== J(q.set) || p.what !== q.what)) out.push('changed the words' + on(p));
     else if (J(p.pos) !== J(q.pos)) out.push('moved words on the screen');
     else if (J(p.motion) !== J(q.motion)) out.push('changed a photo\'s movement' + on(p));
     else out.push((w ? 'moved words' : 'moved a picture on top') + on(p));
   });
-  (a.pieces || []).forEach(q => { if (!PB.has(q.id)) out.push(rowKind(q.row) === 'words' ? 'removed words' : 'removed a picture on top'); });
+  (a.pieces || []).forEach(q => { if (!PB.has(q.id)) out.push(isFx(q) ? 'removed a ' + fxName(q).toLowerCase() : rowKind(q.row) === 'words' ? 'removed words' : 'removed a picture on top'); });
   if (J(a.rows || []) !== J(b.rows || []) && !out.length) out.push('changed the rows');
   if (J(a.music) !== J(b.music)) out.push('changed the music');
   if ((a.notes || '') !== (b.notes || '')) out.push('changed the notes');
@@ -618,7 +619,7 @@ function sendState() {
     video: NAME, about: chatContext(),
     red_line: r1(playhead), red_line_shown_as: fmt(playhead), playing,
     at_red_line: cur ? {...desc(cur), seconds_into_it: r1(playhead - cur._start)} : null,
-    selected: it ? {what: sel.type === 'item' ? (it.kind === 'clip' ? 'video clip' : 'photo') : sel.type === 'over' ? 'photo on top of a clip' : sel.type === 'text' ? 'words on screen' : 'music',
+    selected: it ? {what: sel.type === 'item' ? (it.kind === 'clip' ? 'video clip' : 'photo') : isFx(pieceById(sel.pid)) ? fxName(pieceById(sel.pid)).toLowerCase() + ' (piece ' + sel.pid + ')' : sel.type === 'over' ? 'photo on top of a clip' : sel.type === 'text' ? 'words on screen' : 'music',
       piece: desc(it), ...(sp ? {words_or_picture: {...sp, row_name: rowName(sp.row), starts_at: r1(sp._start)}} : {})} : null,
     words_and_pictures_here: PCS().filter(p => playhead >= p._start && playhead < p._start + p.len).map(p => `${p.id} on ${rowName(p.row)}: ${p.what}${p.set ? ' "' + [p.set.a, p.set.b].filter(Boolean).join(' / ').slice(0, 40) + '"' : ' ' + (p.src || '')}`),
     recent_changes: undo.slice(-10).map((e, j, arr) => labelOf(undo.length - arr.length + j)).reverse(),
@@ -792,8 +793,9 @@ function renderEffects() {
   // the new kinds show a real little picture of themselves (drawn by the engine, a moment in)
   g.querySelectorAll('.fxmini').forEach(el => {
     const kd = FXK(el.dataset.k), w = el.parentElement.clientWidth || 120;
-    el.style.transform = `scale(${w / 1920})`;
-    const pose = buildFx(el, {what: kd.id, len: kd.len}, 1920, 1200); if (pose) pose(kd.len * 0.6);
+    // drawn on a small frame, so the little picture shows the piece big enough to see
+    el.style.transform = `scale(${w / 1000})`;
+    const pose = buildFx(el, {what: kd.id, len: kd.len}, 1000, 625); if (pose) pose(kd.len * 0.6);
   });
 }
 $('#gtabs').addEventListener('click', e => { const b = e.target.closest('[data-gtab]'); if (!b) return; fxTab = b.dataset.gtab; renderLibrary(); });
@@ -2746,7 +2748,8 @@ function pointAt(e) {
   const it = b ? findItem(b.dataset.id) || itemAt(t) : itemAt(t);
   const n = it ? P.items.indexOf(it) + 1 : 0, nm = it ? (it.kind === 'clip' ? 'clip ' : 'photo ') + n : '';
   let what, info;
-  if (pc && !isWords(pc)) { what = 'picture on top of ' + nm; info = `piece ${pc.id} on ${rowName(pc.row)}, ${pc.src}`; }
+  if (pc && isFx(pc)) { what = fxName(pc).toLowerCase() + ' on ' + nm; info = `piece ${pc.id} on ${rowName(pc.row)}: ${pc.what}${pc.set && pc.set.a ? ` "${String(pc.set.a).slice(0, 40)}"` : ''}`; }
+  else if (pc && !isWords(pc)) { what = 'picture on top of ' + nm; info = `piece ${pc.id} on ${rowName(pc.row)}, ${pc.src}`; }
   else if (pc) { what = 'words on ' + nm; info = `piece ${pc.id} on ${rowName(pc.row)}: "${[pc.set && pc.set.a, pc.set && pc.set.b].filter(Boolean).join(' / ').slice(0, 50)}"`; }
   else if (e.target.closest('#rowMusic, #rowMusic2')) { what = 'the music'; info = 'the music' + (it ? `, during item ${it.id}` : ''); }
   else if (e.target.closest('#rowSound') && it) { what = 'sound of ' + nm; info = `item ${it.id}, ${it.src}, its own sound (volume ${it.volume ?? 1})`; }

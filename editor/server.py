@@ -638,7 +638,9 @@ The project folder is {proj} (your working folder). The editor app's code and no
 The edit lives in Videos/{name}.json (the full format is in {app}/GUIDE.md: "items" are the clips and photos on the main row in
 order, with in/out or dur, motion boxes, fades, transitions, volume, music, live; "pieces" are the words and pictures on top, each
 on a row (words, words2..., over, over2...) and riding on the item it starts on: "at" = that item's id, "off" = seconds into it,
-"len"; words have "what" (caption, banner, title, next or an animated style) and "set" {a, b, c}). To change the edit, edit that
+"len"; words have "what" (caption, banner, title, next or an animated style) and "set" {a, b, c}; 2.0 words, marks and shapes
+(bigword, quote, typewriter, arrow, circle, badge, countdown and more, see GUIDE.md "Words, marks and shapes") have "set" with
+their own settings, "pos" {x, y, size} and "moves"). To change the edit, edit that
 file directly: keep it valid JSON, keep existing ids, give new items and pieces a new unique id, times are seconds.
 The editor shows your changes the moment the file changes, and they can press Undo.
 📍 tags in their message mark spots they clicked on the timeline while talking or typing, right where they said "here" or "this one". Each tag says which piece (clip 4 = the 4th piece on the main row) and the time in the video; the part in [brackets] gives the item id and file. Trust the tags over your own guess.
