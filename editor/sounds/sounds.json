@@ -1,0 +1,128 @@
+[
+ {
+  "file": "whoosh-soft.mp3",
+  "label": "Soft whoosh",
+  "group": "Whooshes",
+  "dur": 2.0,
+  "hit": 0.66
+ },
+ {
+  "file": "whoosh-fast.mp3",
+  "label": "Fast whoosh",
+  "group": "Whooshes",
+  "dur": 1.3,
+  "hit": 0.73
+ },
+ {
+  "file": "swoosh.mp3",
+  "label": "Swoosh",
+  "group": "Whooshes",
+  "dur": 1.0,
+  "hit": 0.18
+ },
+ {
+  "file": "sweep.mp3",
+  "label": "Sweep",
+  "group": "Whooshes",
+  "dur": 0.72,
+  "hit": 0.3
+ },
+ {
+  "file": "pop.mp3",
+  "label": "Pop",
+  "group": "Pops and hits",
+  "dur": 0.46,
+  "hit": 0.03
+ },
+ {
+  "file": "pop-hard.mp3",
+  "label": "Big pop",
+  "group": "Pops and hits",
+  "dur": 0.5,
+  "hit": 0.04
+ },
+ {
+  "file": "boom.mp3",
+  "label": "Boom",
+  "group": "Pops and hits",
+  "dur": 3.5,
+  "hit": 1.37
+ },
+ {
+  "file": "stomp.mp3",
+  "label": "Stomp",
+  "group": "Pops and hits",
+  "dur": 0.46,
+  "hit": 0.02
+ },
+ {
+  "file": "thud.mp3",
+  "label": "Thud",
+  "group": "Pops and hits",
+  "dur": 1.2,
+  "hit": 0.19
+ },
+ {
+  "file": "check.mp3",
+  "label": "Click",
+  "group": "Clicks and ticks",
+  "dur": 0.2,
+  "hit": 0.01
+ },
+ {
+  "file": "tick.mp3",
+  "label": "Tick",
+  "group": "Clicks and ticks",
+  "dur": 0.22,
+  "hit": 0.05
+ },
+ {
+  "file": "typing.mp3",
+  "label": "Typing",
+  "group": "Clicks and ticks",
+  "dur": 4.0,
+  "hit": 0.42
+ },
+ {
+  "file": "type-return.mp3",
+  "label": "Typewriter ding",
+  "group": "Clicks and ticks",
+  "dur": 1.58,
+  "hit": 0.79
+ },
+ {
+  "file": "marker.mp3",
+  "label": "Marker",
+  "group": "Paper and pens",
+  "dur": 1.23,
+  "hit": 0.1
+ },
+ {
+  "file": "scribble.mp3",
+  "label": "Scribble",
+  "group": "Paper and pens",
+  "dur": 0.95,
+  "hit": 0.06
+ },
+ {
+  "file": "pencil.mp3",
+  "label": "Pencil",
+  "group": "Paper and pens",
+  "dur": 0.78,
+  "hit": 0.41
+ },
+ {
+  "file": "paper-land.mp3",
+  "label": "Paper lands",
+  "group": "Paper and pens",
+  "dur": 0.69,
+  "hit": 0.16
+ },
+ {
+  "file": "paper-slide.mp3",
+  "label": "Paper slides",
+  "group": "Paper and pens",
+  "dur": 0.97,
+  "hit": 0.32
+ }
+]

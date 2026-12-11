@@ -124,6 +124,8 @@ def lower(proj, starts):
         it.setdefault("texts", [])
         it.setdefault("overlays", [])
     for p in sorted(proj.get("pieces") or [], key=lambda p: row_order(p.get("row", "words"))):
+        if p.get("what") == "sound":  # sound effects are mixed into the sound (render.sounds_track), not drawn
+            continue
         t, it = place(p, items, starts)
         if it is None:
             continue

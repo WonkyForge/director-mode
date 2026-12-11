@@ -110,16 +110,50 @@ const xrows = () => (P.rows = P.rows || []);
 const pieceById = id => id && PCS().find(p => p.id === id);
 const rowKind = r => String(r || 'words').replace(/\d+$/, '');
 const rowNum = r => +((String(r).match(/\d+$/) || [1])[0]);
-const rowName = r => (rowKind(r) === 'words' ? 'Words' : 'Over') + (rowNum(r) > 1 ? ' ' + rowNum(r) : '');
+const ROW_NAMES = {words: 'Words', over: 'Over', sfx: 'Sounds'};
+const rowName = r => (ROW_NAMES[rowKind(r)] || 'Over') + (rowNum(r) > 1 ? ' ' + rowNum(r) : '');
 const isWords = p => rowKind(p.row) === 'words';
 const rowsOf = kind => [kind, ...xrows().filter(r => rowKind(r) === kind && rowNum(r) > 1).sort((a, b) => rowNum(a) - rowNum(b))];
 const txOf = p => ({type: p.what, ...(p.set || {}), len: p.len});  // a words piece in the shape the drawing code knows
 // 2.0 drawing engine (editor/engine.js): words, marks and shapes. The finished video draws them with the same file.
 const FXK = w => (window.FX_KINDS || {})[w];
 const isFx = p => !!(p && FXK(p.what));
-const homeOf = what => FXK(what) ? FXK(what).row : /^(photo|video)$/.test(what) ? 'over' : 'words';
+const homeOf = what => what === 'sound' ? 'sfx' : FXK(what) ? FXK(what).row : /^(photo|video)$/.test(what) ? 'over' : 'words';
 const fxName = p => (FXK(p.what) || {}).label || p.what;
-const FX_ICON = {words: 'Aa', marks: '✎', shapes: '●'};
+/* ---------- Sounds (2.0): short sound effects on their own Sounds rows, under the clips' sound.
+   A sound piece: {what: 'sound', sound: 'pop.mp3', row: 'sfx', at, off, len, in, vol}. The files and what's known about
+   them (name, length, and "hit", the moment it lands) are in editor/sounds. A dropped sound lands its hit on the spot.
+   The finished video mixes them in the same way (edits/render.py sounds_track). */
+let SOUNDS = [];
+fetch('sounds/sounds.json').then(r => r.json()).then(j => { SOUNDS = j; try { if (fxTab === 'sounds') renderEffects(); renderTimeline(); } catch (e) { /* the video isn't open yet */ } }).catch(() => {});
+const soundInfo = f => SOUNDS.find(x => x.file === f) || {file: f, label: String(f || '').replace(/\.[^.]+$/, ''), dur: 1, hit: 0};
+const isSound = p => !!(p && p.what === 'sound');
+function addSound(file, t, row) {
+  const S = soundInfo(file), start = Math.max(0, t - S.hit), it = itemAt(clamp(start, 0, Math.max(0, total - 0.01)));
+  if (!it) return status('Add a photo or video first');
+  let p; commit(() => { p = newPieceOn(it, start - it._start, {what: 'sound', sound: file, len: r2(S.dur), in: 0, vol: 1}, rowKind(row || '') === 'sfx' ? row : 'sfx'); sel = {type: 'sound', pid: p.id, id: it.id}; });
+  previewSound(file);
+  status(`Added ${S.label}. Its main moment lands where you dropped it. Drag it to move it.`);
+}
+const sfxAudio = new Map();  // sound piece id -> its own Audio
+const previewAudio = new Audio();
+function previewSound(file, from = 0, vol = 1) { previewAudio.src = 'sounds/' + encodeURIComponent(file); previewAudio.currentTime = from; previewAudio.volume = clamp(vol, 0, 1); previewAudio.play().catch(() => {}); }
+function playSounds(t) {
+  const live = new Set();
+  if (playing) PCS().forEach(p => {
+    if (!isSound(p) || t < p._start || t >= p._start + p.len) return;
+    live.add(p.id);
+    let a = sfxAudio.get(p.id);
+    if (!a || a._file !== p.sound) { if (a) a.pause(); a = new Audio('sounds/' + encodeURIComponent(p.sound)); a.preload = 'auto'; a._file = p.sound; sfxAudio.set(p.id, a); }
+    a.volume = clamp(p.vol ?? 1, 0, 1);
+    const want = (p.in || 0) + t - p._start;
+    if (a.paused) { a.currentTime = want; a.play().catch(() => {}); } else if (Math.abs(a.currentTime - want) > 0.25) a.currentTime = want;
+  });
+  sfxAudio.forEach((a, id) => { if (!live.has(id) && !a.paused) a.pause(); });
+}
+// sounds for the next moments load early, so the first one isn't late
+function warmSounds() { PCS().forEach(p => { if (isSound(p) && !sfxAudio.has(p.id)) { const a = new Audio('sounds/' + encodeURIComponent(p.sound)); a.preload = 'auto'; a._file = p.sound; sfxAudio.set(p.id, a); } }); }
+const FX_ICON = {words: 'Aa', marks: '✎', shapes: '●', overall: '❄'};
 function placePieces() {
   PCS().forEach(p => {
     if (!p.row) p.row = homeOf(p.what);
@@ -791,15 +825,15 @@ try { if (localStorage.getItem('wideShelf')) { document.body.classList.add('wide
 const FX_KINDS = [
   {id: 'moves', ic: '↗', name: 'Movements', hint: 'A slow move across a photo. Drag one onto a photo on the timeline.', ask: 'give every photo a gentle zoom'},
   {id: 'words', ic: 'Aa', name: 'Words', hint: 'Titles and cards over your video. Drag one onto a clip on the timeline (on the Main or Words row) where it should show.', ask: 'add a title that says Our Summer'},
-  {id: 'captions', ic: '❝', name: 'Captions', soon: true, hint: 'Words that follow what people say, in many styles.', ask: 'add captions to the talking parts'},
-  {id: 'lower', ic: '▭', name: 'Lower thirds', soon: true, hint: 'Name bars that slide in under someone.', ask: 'put a name bar on Grandma when she talks'},
+  {id: 'captions', ic: '❝', name: 'Captions', hint: 'Words that follow what people say. Drag a style onto a clip with talking: it listens and adds the words, timed to the voice.', ask: 'add captions to the talking parts'},
+  {id: 'lower', ic: '▭', name: 'Name bars', hint: 'Name bars (lower thirds) that come in under someone. Drag one onto a clip where they show up.', ask: 'put a name bar on Grandma when she talks'},
   {id: 'marks', ic: '✎', name: 'Marks', hint: 'Hand-drawn arrows, circles, underlines and boxes that draw themselves on. Drag one onto an Over row, then drag it on the picture to point at things.', ask: 'circle the dog'},
   {id: 'shapes', ic: '●', name: 'Shapes', hint: 'Number badges, check marks, callouts, countdowns. Drag one onto an Over row.', ask: 'add a big number 1 badge'},
   {id: 'maps', ic: '⌖', name: 'Maps', soon: true, hint: 'A route on a real map, a flight, a pin drop.', ask: 'show a map from Atlanta to Gulf Shores'},
-  {id: 'overall', ic: '❄', name: 'Over all', soon: true, hint: 'Looks over the whole video: snow, film grain, light leaks, confetti.', ask: 'add soft snow over the whole video'},
-  {id: 'sounds', ic: '🔊', name: 'Sounds', soon: true, hint: 'Whooshes, dings and cheers on their own Sound row.', ask: 'add a whoosh when the title comes in'},
+  {id: 'overall', ic: '❄', name: 'Over all', hint: 'Looks over the picture: snow, film grain, light leaks, a vignette, confetti. Drag one onto the Over row, then use Cover the whole video if you want it everywhere.', ask: 'add soft snow over the whole video'},
+  {id: 'sounds', ic: '🔊', name: 'Sounds', hint: 'Whooshes, pops, clicks and more on their own Sounds row. Click one to hear it; drag it onto the timeline and its main moment lands right there.', ask: 'add a whoosh when the title comes in'},
   {id: 'trans', ic: '⧓', name: 'Transitions', hint: 'How one piece changes into the next. Drag one onto a clip: it goes on the change after that clip.', ask: 'put a crossfade between every photo'},
-  {id: 'tricks', ic: '◎', name: 'Photo tricks', hint: 'A quick punch in on a moment. Drag it onto a photo or clip right where it should happen. (Freeze frame, Polaroid and photo drops come later.)', ask: 'punch in when he laughs'},
+  {id: 'tricks', ic: '◎', name: 'Photo tricks', hint: 'A quick punch in, or a freeze frame. Drag one onto a photo or clip right where it should happen. (Polaroid and photo drops come later.)', ask: 'punch in when he laughs'},
 ];
 let fxTab = 'words';
 const MOVE_NAMES = [['in', 'Zoom in'], ['out', 'Pull back'], ['right', 'Slide right'], ['left', 'Slide left'], ['up', 'Tilt up'], ['closer', 'Zoom in, stay still'], ['still', 'No movement']];
@@ -812,14 +846,15 @@ function renderEffects() {
   let h = '';
   const fxGroup = grp => { let out = '', last = ''; Object.values(window.FX_KINDS || {}).filter(x => x.group === grp).forEach(x => { if (x.sub !== last) { out += `<div class="fxHead">${esc(x.sub)}</div>`; last = x.sub; } out += tileHTML('fx:' + x.id, x.label, `<div class="fxmini" data-k="${x.id}"></div>`); }); return out; };
   if (k.id === 'words') h = '<div class="fxHead">Simple words</div>' + WORD_KINDS().map(([v, n, sample]) => tileHTML('words:' + v, n, `<span>${esc(sample)}</span>`)).join('') + fxGroup('words');
-  else if (k.id === 'marks' || k.id === 'shapes') h = fxGroup(k.id);
+  else if (k.id === 'marks' || k.id === 'shapes' || k.id === 'captions' || k.id === 'lower' || k.id === 'overall') h = fxGroup(k.id);
   else if (k.id === 'moves') h = '<div class="fxHead">Slow moves across a photo</div>' + MOVE_NAMES.map(([v, n]) => tileHTML('moves:' + v, n, '', 'On a photo')).join('') +
     '<div class="fxHead">Movements for words, marks, shapes, or a whole photo or clip</div>' + (window.FX_MOVES || []).map(m => tileHTML('fxmove:' + m.id, m.label, '<span>Aa</span>', m.when === 'in' ? 'Coming in' : m.when === 'out' ? 'Going out' : 'All along')).join('');
   else if (k.id === 'tricks') h = '<div class="fxHead">On a photo or clip</div>' + tileHTML('trick:punch', 'Punch in', '<span>⊕</span>', 'At a moment') +
     tileHTML('trick:freeze', 'Freeze frame', '<span>❄</span>', 'On a clip') +
     `<div class="fxSoon">Polaroid and photo drops come in a later 2.0 step.</div>`;
   else if (k.id === 'trans') h = TRANS_KINDS.map(k => { const v = Object.values(k.v)[0]; return tileHTML('trans:' + v, k.label, `<span>${esc((TRANS_TAG[v] || '|').replace(/^[←→↑↓◐] /, ''))}</span>`); }).join('');
-  else h = `<div class="fxSoon"><b>${esc(k.name)}</b> come in a later 2.0 step. ${esc(k.hint)}</div>` + (k.id === 'sounds' ? moreLinks('sounds') : '');
+  else if (k.id === 'sounds') { let last = ''; SOUNDS.forEach(x => { if (x.group !== last) { h += `<div class="fxHead">${esc(x.group)}</div>`; last = x.group; } h += tileHTML('sound:' + x.file, x.label, '<span>🔊</span>', x.dur.toFixed(1) + ' s'); }); h += moreLinks('sounds'); }
+  else h = `<div class="fxSoon"><b>${esc(k.name)}</b> come in a later 2.0 step. ${esc(k.hint)}</div>`;
   g.innerHTML = h;
   // the new kinds show a real little picture of themselves (drawn by the engine, a moment in)
   g.querySelectorAll('.fxmini').forEach(el => {
@@ -830,7 +865,7 @@ function renderEffects() {
   });
 }
 $('#gtabs').addEventListener('click', e => { const b = e.target.closest('[data-gtab]'); if (!b) return; fxTab = b.dataset.gtab; renderLibrary(); });
-$('#libGrid').addEventListener('click', e => { const t = e.target.closest('.fxt'); if (t) playSample(t.dataset.fx, t); });
+$('#libGrid').addEventListener('click', e => { const t = e.target.closest('.fxt'); if (!t) return; if (t.dataset.fx.startsWith('sound:')) return previewSound(t.dataset.fx.slice(6)); playSample(t.dataset.fx, t); });
 $('#libGrid').addEventListener('dragstart', e => { const t = e.target.closest && e.target.closest('.fxt'); if (t) { endSample(); e.dataTransfer.setData('text/plain', 'fx:' + t.dataset.fx); e.dataTransfer.effectAllowed = 'copy'; } });
 /* Effect samples (2.0): click an effect on the shelf and it plays on the picture, on what's at the red line
    (a movement on the nearest photo, a transition into the next piece). Nothing is saved: the video goes back
@@ -915,6 +950,7 @@ function dropEffect(fx, t, row) {
     seek(Math.max(0, it._start + it._dur - 1)); return status('Transition: ' + transKind(v).label + (Object.keys(transKind(v).v).length > 1 ? '. Pick its direction in the side panel.' : transKind(v).id === 'dip' ? '. Pick its color in the side panel.' : ''));
   }
   if (kind === 'fx') return addFx(it, rest, t, row);
+  if (kind === 'sound') return addSound(rest, t, row);
   if (kind === 'trick' && v === 'freeze') {  // a freeze frame, right where it was dropped
     if (it.kind !== 'clip') return status('Freeze frame goes on a video clip. Drop it on a clip.');
     let fz; commit(() => { fz = addFreeze(it, t - it._start); sel = {type: 'item', id: fz.id}; });
@@ -1025,6 +1061,11 @@ function renderTimeline() {
   PCS().forEach(p => {
     const ss = sel && sel.pid === p.id, g = glow.has(p.id) ? ' glow' : '', st = `left:${p._start * pps}px;width:${Math.max(6, p.len * pps)}px`;
     const ends = '<div class="h l" data-edge="l"></div><div class="h r" data-edge="r"></div>';
+    if (isSound(p)) {
+      const S = soundInfo(p.sound), hx = (S.hit - (p.in || 0)) * pps;
+      byRow[p.row] = (byRow[p.row] || '') + `<div class="blk sfx${ss ? ' sel' : ''}${g}" data-pid="${p.id}" data-id="${p.at}" data-role="sound" style="${st}">${hx >= 0 && hx < p.len * pps ? `<i class="hit" style="left:${hx}px"></i>` : ''}<div class="lbl">🔊 ${esc(S.label)}</div>${ends}</div>`;
+      return;
+    }
     byRow[p.row] = (byRow[p.row] || '') + (isFx(p)
       ? `<div class="blk ${isWords(p) ? 'word' : 'over'} fxb${ss ? ' sel' : ''}${g}" data-pid="${p.id}" data-id="${p.at}" data-role="${isWords(p) ? 'text' : 'over'}" style="${st}"><div class="lbl"><i>${FX_ICON[FXK(p.what).group]}</i> ${esc((p.set || {}).a || fxName(p))}</div>${ends}</div>`
       : isWords(p)
@@ -1074,13 +1115,14 @@ function renderRows() {
   const want = xrows().slice().sort().join();
   if (renderRows.last === want) return; renderRows.last = want;
   document.querySelectorAll('.xrow').forEach(e => e.remove());
-  for (const kind of ['words', 'over']) {
-    let top = $(kind === 'words' ? '#rowText' : '#rowOver'), lab = document.querySelector(`#rowLabels [data-rl="${kind}"]`);
+  for (const kind of ['words', 'over', 'sfx']) {
+    const down = kind === 'sfx';  // Sounds 2 goes under Sounds; Words 2 and Over 2 go above theirs
+    let top = $(kind === 'words' ? '#rowText' : kind === 'over' ? '#rowOver' : '#rowSfx'), lab = document.querySelector(`#rowLabels [data-rl="${kind}"]`);
     rowsOf(kind).slice(1).forEach(r => {
-      const d = document.createElement('div'); d.className = 'row xrow'; d.dataset.row = r; top.before(d); top = d; wireRow(d);
+      const d = document.createElement('div'); d.className = 'row xrow'; d.dataset.row = r; top[down ? 'after' : 'before'](d); top = d; wireRow(d);
       const l = document.createElement('div'); l.className = 'rl xrow'; l.dataset.rl = r;
       l.innerHTML = `<i class="dotc" style="background:var(--${kind})"></i>${rowName(r)}<button class="rowDel" data-delrow="${r}" title="Take away this empty row">✕</button>`;
-      lab.before(l); lab = l;
+      lab[down ? 'after' : 'before'](l); lab = l;
     });
   }
 }
@@ -1108,7 +1150,7 @@ function rowUnder(ev, kind) {
 // pieces, the red line and (with Snap to beat) the beats. Words can run across as many clips as you like.
 function dragTop(e, b) {
   const p = pieceById(b.dataset.pid); if (!p) return;
-  const role = isWords(p) ? 'text' : 'over', edge = e.target.dataset.edge, kind = rowKind(p.row);
+  const role = isSound(p) ? 'sound' : isWords(p) ? 'text' : 'over', edge = e.target.dataset.edge, kind = rowKind(p.row);
   sel = {type: role, pid: p.id, id: p.at}; renderInspectorSoon();
   const x0 = e.clientX, y0 = e.clientY, orig = JSON.parse(JSON.stringify(p)); orig._start = p._start;
   let started = false; dragging = true;
@@ -1124,11 +1166,12 @@ function dragTop(e, b) {
       mk.style.left = (idx < P.items.length ? P.items[idx]._start : total) * pps - 1 + 'px'; return;
     }
     mk.style.display = 'none';
-    if (edge === 'r') p.len = r2(clamp(snapTo(orig._start + orig.len + dt, pts) - orig._start, 0.3, 600));
+    if (edge === 'r') p.len = r2(clamp(snapTo(orig._start + orig.len + dt, pts) - orig._start, isSound(p) ? 0.1 : 0.3, isSound(p) ? soundInfo(p.sound).dur - (p.in || 0) : 600));
     else if (edge === 'l') {
-      const end = orig._start + orig.len, s2 = Math.max(0, snapTo(orig._start + dt, pts)), nl = clamp(end - s2, 0.3, 600);
+      const end = orig._start + orig.len, s2 = Math.max(0, snapTo(orig._start + dt, pts)), nl = clamp(end - s2, isSound(p) ? 0.1 : 0.3, isSound(p) ? orig.len + (orig.in || 0) : 600);
       p._start = end - nl; p.len = r2(nl);
-      if (p.what === 'video') p.in = r2(Math.max(0, (orig.in || 0) + p._start - orig._start));  // trimming a video's start skips into it
+      if (orig.set && Array.isArray(orig.set.w)) { const d = p._start - orig._start; p.set = {...orig.set, w: orig.set.w.map(([w, x, y]) => [w, r2(x - d), r2(y - d)])}; }  // captions stay on the voice
+      if (p.what === 'video' || isSound(p)) p.in = r2(Math.max(0, (orig.in || 0) + p._start - orig._start));  // trimming a video's start skips into it
     } else {
       const s1 = orig._start + dt, e1 = s1 + orig.len, ss = snapTo(s1, pts), ee = snapTo(e1, pts);
       p._start = Math.max(0, ss !== s1 && (ee === e1 || Math.abs(ss - s1) <= Math.abs(ee - e1)) ? ss : ee !== e1 ? ee - orig.len : s1);
@@ -1406,6 +1449,7 @@ function wireRow(row) {
     e.preventDefault(); row.classList.remove('dropok'); $('#dropMark').style.display = 'none';
     const name = e.dataTransfer.getData('text/plain'); if (!name) return;
     if (name.startsWith('fx:')) return dropEffect(name.slice(3), tlX(e) / pps, rn);
+    if (rowKind(rn) === 'sfx') { status('Drop sounds from Effects › Sounds here'); return; }
     if (name.startsWith('song:')) { status('Drop songs on the Music row'); return; }
     if (rowKind(rn) === 'words') { status('Drop photos and videos on the Main or Over row'); return; }
     if (main) {
@@ -1419,7 +1463,7 @@ function wireRow(row) {
     }
   });
 }
-['#rowMain', '#rowOver', '#rowText'].forEach(q => wireRow($(q)));
+['#rowMain', '#rowOver', '#rowText', '#rowSfx'].forEach(q => wireRow($(q)));
 $('#libGrid').addEventListener('dblclick', e => {
   const l = e.target.closest('.lib'); if (!l) return;
   if (!isPhoto(l.dataset.name)) return openSource(l.dataset.name, null);
@@ -1842,7 +1886,7 @@ function tick(now) {
   musicBehind = 0;
   if (musicLead) { playhead += musicLead; musicLead = 0; }  // the music was ahead: catch up to it
   if (playhead >= total) { playhead = total - 0.001; togglePlay(false); }
-  const w0 = performance.now(); renderFrame(); keepPlayheadVisible(); logFrame(dt, performance.now() - w0);
+  const w0 = performance.now(); renderFrame(); playSounds(playhead); keepPlayheadVisible(); logFrame(dt, performance.now() - w0);
   requestAnimationFrame(tick);
 }
 // Playback recorder: while a video plays, note what each player is doing, so hitches in the Mac app can be found
@@ -1869,6 +1913,7 @@ function logFrame(dt, work) {
     [...clipAudio].map(([id, a]) => [id, +a.currentTime.toFixed(3), a.paused ? 1 : 0, a.readyState, +a.volume.toFixed(3)])]);
 }
 function togglePlay(on = !playing) {
+  if (on) warmSounds(); else sfxAudio.forEach(a => { if (!a.paused) a.pause(); });
   if (on && !playing && PLAYLOG_ON) { playLog = { when: new Date().toISOString(), ua: navigator.userAgent, from: playhead, t0: performance.now(), ev: [], fr: [] }; status('Recording playback for Claude…'); }
   if (!on && playing && playLog) {
     fetch('/api/playlog', { method: 'POST', body: JSON.stringify(playLog) })
@@ -1905,6 +1950,7 @@ function renderInspector() {
   if (!it) { sel = null; return renderProjectPanel(el); }
   if (sel.type === 'mclip') return renderPiecePanel(el);
   if (sel.type === 'song') return renderSongPanel(el, it);
+  if (isSound(pieceById(sel.pid))) return renderSoundPanel(el, it, pieceById(sel.pid));
   if (isFx(pieceById(sel.pid))) return renderFxPanel(el, it, pieceById(sel.pid));
   if (sel.type === 'over') return renderOverPanel(el, it);
   const isClip = it.kind === 'clip';
@@ -2000,9 +2046,33 @@ function fxControl(f, k, attr) {  // one control. attr says what it changes (dat
   }
   return '';
 }
+function renderSoundPanel(el, it, p) {
+  const S = soundInfo(p.sound);
+  let h = head(S.label, 'A sound effect. Drag it on the timeline to move it; the thin line is its main moment. Drag its ends to trim it.', '🔊', 'over') +
+    `<div class="sub">${rowName(p.row)} · ${p.len.toFixed(1)} s</div>`;
+  let main = field('Sound', `<select data-snd="sound">${SOUNDS.map(x => `<option value="${esc(x.file)}"${x.file === p.sound ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select> <button class="mini" data-sndplay>▶ Hear it</button>`) +
+    field('Volume', `<input type="range" min="0" max="1.5" step="0.05" data-snd="vol" value="${p.vol ?? 1}"><span class="val">${Math.round((p.vol ?? 1) * 100)}%</span>`) +
+    field('Starts at', `<input type="number" step="0.05" data-snd="off" value="${p.off}" title="Seconds after the clip under it starts"> s`);
+  el.innerHTML = h + `<div class="card plain">${main}</div>` + byClaude(p);
+}
+function soundPanelChange(t) {
+  const p = sel && pieceById(sel.pid); if (!isSound(p) || !t.dataset.snd) return false;
+  const key = t.dataset.snd;
+  if (key === 'sound') { const S = soundInfo(t.value), hit0 = soundInfo(p.sound).hit - (p.in || 0); p.sound = t.value; p.in = 0; p.len = r2(S.dur); p.off = r2(p.off + hit0 - S.hit); previewSound(p.sound, 0, p.vol ?? 1); renderInspectorSoon(); }
+  else if (key === 'vol') { p.vol = r2(+t.value); t.nextElementSibling.textContent = Math.round(p.vol * 100) + '%'; }
+  else if (key === 'off') p.off = r2(+t.value);
+  layout(); renderTimeline(); changed(); return true;
+}
+$('#inspector').addEventListener('input', e => { if (soundPanelChange(e.target)) e.stopImmediatePropagation(); }, true);
+$('#inspector').addEventListener('click', e => {
+  const b = e.target.closest('[data-sndplay]'); if (!b) return;
+  const p = sel && pieceById(sel.pid); if (isSound(p)) previewSound(p.sound, p.in || 0, p.vol ?? 1);
+  e.stopImmediatePropagation();
+}, true);
 function renderFxPanel(el, it, p) {
   const kd = FXK(p.what), k = fxSettings(p), pos = fxPos(p), moves = fxMoves(p);
   const tipText = kd.group === 'marks' ? 'It draws itself on. Drag it on the picture to point at things, and drag its ends on the timeline to change how long it shows.'
+    : kd.group === 'overall' ? 'It covers the whole picture. Drag its ends on the timeline to change how long it shows, or cover the whole video.'
     : 'Drag it on the picture to move it. Drag its ends on the timeline to change how long it shows.';
   let h = head(fxName(p), tipText, FX_ICON[kd.group], 'over') +
     `<div class="sub">${rowName(p.row)} · over ${esc(it.src.replace(/\.[^.]+$/, ''))}</div>`;
@@ -2013,6 +2083,7 @@ function renderFxPanel(el, it, p) {
   });
   main += field('Starts at', `<input type="number" step="0.1" data-fxt="off" value="${p.off}" title="Seconds after the clip under it starts"> s`) + field('Lasts', `<input type="number" step="0.1" min="0.3" data-fxt="len" value="${p.len}"> s`);
   if (!kd.full) main += posHTML(pos, kd.pos, 'data-fxpos', 'data-fxhome');
+  if (kd.group === 'overall') main += `<div class="row2"><button class="mini" data-fxcover>Cover the whole video</button></div>`;
   h += `<div class="card plain">${main}</div>`;
   const mv = movesHTML(moves, FX_MOVES);
   h += sect('fxmoves', 'Movements', mv, {open: SECT.fxmoves ?? true, extra: moves.length || '', tipText: 'How it comes in, goes out, or keeps moving. You can also drag a movement from Effects › Movements onto it on the timeline.'});
@@ -2117,6 +2188,7 @@ $('#inspector').addEventListener('click', e => {
     status('Saved that color. It shows under Saved on every color.'); renderInspector(); e.stopImmediatePropagation(); return;
   }
   if (t.dataset.mvdel !== undefined) { const i = +t.dataset.mvdel; commit(() => { p.moves = fxMoves(p).filter((_, n) => n !== i); }); e.stopImmediatePropagation(); return; }
+  if (t.dataset.fxcover !== undefined) { commit(() => { const it0 = P.items[0]; if (it0) { p.at = it0.id; p.off = 0; p.len = r2(Math.max(0.3, total)); p._start = 0; if (!fits(p.row, 0, p.len, p)) p.row = freeRow(rowKind(p.row), 0, p.len, p, p.row); } }); e.stopImmediatePropagation(); return; }
   if (t.dataset.fxhome !== undefined) { commit(() => { const s2 = fxPos(p).size; if (s2 && s2 !== 1) p.pos = {...FXK(p.what).pos, size: s2}; else delete p.pos; }); e.stopImmediatePropagation(); }
 }, true);
 // the tilt dial: drag around it to turn the words
@@ -2199,7 +2271,25 @@ function wordsFor(it, v) {
 }
 // A new words, mark or shape piece (2.0 drawing engine) with everything spelled out, so the video file says what it is
 function fxFor(v) { const kd = FXK(v); return {what: v, len: kd.len, set: JSON.parse(JSON.stringify(kd.set)), moves: JSON.parse(JSON.stringify(kd.moves))}; }
-function addFx(it, v, t, row) {
+// Captions: listen to the clip (edits/words.py) and time every word to the voice. A photo, or a clip with no talking,
+// gets sample words you can change.
+async function addCaptions(it, v, t, row) {
+  if (it.kind !== 'clip') { status('Captions follow what people say, so drop them on a video clip with talking.'); return; }
+  status('Listening to the clip for the words…');
+  let ws = [];
+  try { ws = (await fetch('/api/words?src=' + encodeURIComponent(it.src)).then(r => r.json())).words || []; } catch (e) { ws = []; }
+  ws = ws.filter(w => w[1] >= it.in - 0.05 && w[1] < it.out);
+  if (!ws.length) { addFx(it, v, t, row, true); status('I didn\'t hear talking in this clip, so these are sample words. Type your own in the side panel.'); return; }
+  const st = Math.max(0, ws[0][1] - it.in - 0.1), z = it.in + st;
+  const w = fxFor(v); w.set.w = ws.map(x => [x[0], r2(x[1] - z), r2(Math.min(x[2], it.out) - z)]); w.set.a = ws.map(x => x[0]).join(' ');
+  w.len = r1(Math.min(it._dur - st, w.set.w[w.set.w.length - 1][2] + 0.6));
+  let p; const want = rowKind(row) === 'words' ? row : 'words';
+  commit(() => { p = newPieceOn(it, r2(st), w, want); sel = {type: 'text', pid: p.id, id: it.id}; });
+  seek(it._start + st + 0.05, true); if (!playing) togglePlay(true);
+  status(`Captions: ${w.set.w.length} words, timed to the voice. Change the words or the look in the side panel.`);
+}
+function addFx(it, v, t, row, plain) {
+  if (!plain && FXK(v).group === 'captions') return addCaptions(it, v, t, row);
   const w = fxFor(v), home = FXK(v).row, want = rowKind(row) === home ? row : home;
   const st = r1(clamp(t - it._start, 0, Math.max(0, it._dur - 0.3)));
   let p;

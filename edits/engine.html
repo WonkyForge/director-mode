@@ -9,9 +9,11 @@
 <script>
 // same frame rule as edits/anim.html: the piece is drawn on a 1920-wide frame (1280 for tall and square) and scaled to the video
 const q = new URLSearchParams(location.search), W = +q.get('w') || 1920, H = +q.get('h') || 1080, DW = W / H >= 1.5 ? 1920 : 1280, DH = Math.round(DW * H / W);
+// s < 1 draws the page smaller (soft looks over the whole picture save much faster); render.py scales it back up
+const S = +q.get('s') || 1;
 const R = document.getElementById('root');
-document.documentElement.style.width = document.body.style.width = W + 'px'; document.documentElement.style.height = document.body.style.height = H + 'px';
-Object.assign(R.style, {position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: `scale(${W / DW})`});
+document.documentElement.style.width = document.body.style.width = W * S + 'px'; document.documentElement.style.height = document.body.style.height = H * S + 'px';
+Object.assign(R.style, {position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: `scale(${W * S / DW})`});
 const css = document.createElement('style'); css.textContent = fxCSS(); document.head.appendChild(css);
 window.show = async piece => { window.pose = buildFx(R, piece, DW, DH); await document.fonts.ready; return true; };
 </script></body></html>

@@ -1,0 +1,28 @@
+# Sounds in Director Mode
+
+These 18 sound effects come with the app. Every one is a real recording with a CC0 license ("no rights kept"):
+anyone can use, change and share them, in any video, with no credit needed. Credit below anyway, to be nice.
+
+Each was made mono, trimmed, given a short fade at the end and leveled the same. `sounds.json` lists each one's
+name, length and "hit" (the moment it lands, in seconds), which the editor uses to line a sound up where it's dropped.
+
+| File | What it is (original name) | Where from | License |
+| --- | --- | --- | --- |
+| typing.mp3 | Manual Typewriter (R20-02) | [USC Red Library: Communications](https://archive.org/details/Red_Library_Communications), [original file](https://archive.org/download/Red_Library_Communications/R20-02-Manual%20Typewriter.wav) | CC0 |
+| type-return.mp3 | Typewriter Roller Movements (R16-41), with one ding from Shop Bell (R04-62) on top. Two real recordings put together, because the library has no typewriter bell | [USC Red Library: Communications](https://archive.org/details/Red_Library_Communications), [roller file](https://archive.org/download/Red_Library_Communications/R16-41-Typewriter%20Roller%20Movements.wav); [USC Red Library: Bells](https://archive.org/details/Red_Library_Bells_Horns_Whistles), [bell file](https://archive.org/download/Red_Library_Bells_Horns_Whistles/R04-62-Shop%20Bell.wav) | CC0 |
+| tick.mp3 | Mechanical Clock Tick-Tocks (R20-16), one tick | [USC Red Library: Machines 2](https://archive.org/details/Red_Library_Machines_2), [original file](https://archive.org/download/Red_Library_Machines_2/R20-16-Mechanical%20Clock%20Tick-Tocks.wav) | CC0 |
+| check.mp3 | Turning off several light switches (one click) | [USC Sunset Editorial: Mechanical](https://archive.org/details/SSE_Library_MECHANICAL), [original file](https://archive.org/download/SSE_Library_MECHANICAL/SWITCH/MECHSwtch_Footsteps%3B%20turning%20off%20several%20light%20switches_CS_USC.wav) | CC0 |
+| whoosh-soft.mp3 | Tent or Tarp Whoosh (R24-18) | [USC Red Library: Foley Props 3](https://archive.org/details/Red_Library_Foley_Props_3), [original file](https://archive.org/download/Red_Library_Foley_Props_3/R24-18-Tent%20or%20Tarp%20Whoosh.wav) | CC0 |
+| whoosh-fast.mp3 | Five arrows whoosh by (2nd arrow) | [USC Sunset Editorial: Weapons](https://archive.org/details/SSE_Library_WEAPONS), [original file](https://archive.org/download/SSE_Library_WEAPONS/ARROW/WEAPArro_Five%20arrows%20whoosh%20by_CS_USC.wav) | CC0 |
+| swoosh.mp3 | Whip whoosh | [USC Sunset Editorial: Weapons](https://archive.org/details/SSE_Library_WEAPONS), [original file](https://archive.org/download/SSE_Library_WEAPONS/WHIP/WEAPWhip_Whip%20whoosh_CS_USC.wav) | CC0 |
+| sweep.mp3 | Five arrows whoosh by (4th arrow) | [USC Sunset Editorial: Weapons](https://archive.org/details/SSE_Library_WEAPONS), [original file](https://archive.org/download/SSE_Library_WEAPONS/ARROW/WEAPArro_Five%20arrows%20whoosh%20by_CS_USC.wav) | CC0 |
+| pop.mp3 | Pull Corks Out of Bottle (R30-41), one cork | [USC Red Library: Foley Props 5](https://archive.org/details/Red_Library_Foley_Props_5), [original file](https://archive.org/download/Red_Library_Foley_Props_5/R30-41-Pull%20Corks%20Out%20of%20Bottle.wav) | CC0 |
+| pop-hard.mp3 | Cork out of a champagne bottle | [USC Sunset Editorial: Food and Drink](https://archive.org/details/SSE_Library_FOOD_DRINK), [original file](https://archive.org/download/SSE_Library_FOOD_DRINK/MISC/FOODMisc_Cork%20out%20of%20a%20champagne%20bottle_CS_USC.wav) | CC0 |
+| boom.mp3 | Booming Blast (R09-47, 2nd take), with Kenney's deep body hit (impactSoft_heavy_001) underneath for weight | [USC Red Library: Explosions](https://archive.org/details/Red_Library_Explosions), [original file](https://archive.org/download/Red_Library_Explosions/R09-47-Booming%20Blast.wav); [Kenney Impact Sounds](https://kenney.nl/assets/impact-sounds) (file is inside the pack's zip) | CC0 |
+| stomp.mp3 | impactPunch_heavy_002 | [Kenney Impact Sounds](https://kenney.nl/assets/impact-sounds) (the download button gives a zip; the file is Audio/impactPunch_heavy_002.ogg inside it) | CC0 |
+| thud.mp3 | Wooden object falls but does not break | [USC Sunset Editorial: Wood](https://archive.org/details/SSE_Library_WOOD), [original file](https://archive.org/download/SSE_Library_WOOD/IMPACT/WOODImpt_Wooden%20object%20falls%20but%20does%20not%20break_CS_USC.wav) | CC0 |
+| marker.mp3 | Marker lines, by TubbsMedia (drawing an S with a permanent marker) | [Wikimedia Commons page](https://commons.wikimedia.org/wiki/File:377124_tubbsmedia_marker-lines.wav), [original file](https://upload.wikimedia.org/wikipedia/commons/9/9a/377124_tubbsmedia_marker-lines.wav) (first posted on [Freesound](https://freesound.org/people/TubbsMedia/sounds/377124/)) | CC0 |
+| scribble.mp3 | Pen or Tape Scratches (R09-64) | [USC Red Library: Foley Props 1](https://archive.org/details/Red_Library_Foley_Props_1), [original file](https://archive.org/download/Red_Library_Foley_Props_1/R09-64-Pen%20or%20Tape%20Scratches.wav) | CC0 |
+| pencil.mp3 | pencil_write, by NachtmahrTV | [OpenGameArt: Pencil Sounds](https://opengameart.org/content/pencil-sounds), [original file](https://opengameart.org/sites/default/files/pencil_write.ogg) | CC0 |
+| paper-land.mp3 | card-place-1 (a playing card set down on a table) | [Kenney Casino Audio](https://kenney.nl/assets/casino-audio) (file is Audio/card-place-1.ogg inside the pack's zip) | CC0 |
+| paper-slide.mp3 | card-shove-1 (a playing card pushed across a table) | [Kenney Casino Audio](https://kenney.nl/assets/casino-audio) (file is Audio/card-shove-1.ogg inside the pack's zip) | CC0 |

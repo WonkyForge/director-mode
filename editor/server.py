@@ -10,7 +10,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 ROOT = pathlib.Path(__file__).resolve().parent.parent  # the editor app
 EDITOR = ROOT / "editor"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css",
-         ".json": "application/json", ".mp4": "video/mp4", ".jpg": "image/jpeg", ".png": "image/png", ".wav": "audio/wav", ".svg": "image/svg+xml", ".otf": "font/otf"}
+         ".json": "application/json", ".mp4": "video/mp4", ".jpg": "image/jpeg", ".png": "image/png", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".svg": "image/svg+xml", ".otf": "font/otf"}
 lock = threading.Lock()
 sys.path.insert(0, str(ROOT / "edits"))
 import settings as S  # your name and music folder (settings.json)
@@ -203,6 +203,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_file(EDITOR / "index.html")
             if p in ("/app.js", "/style.css", "/favicon.svg", "/titles.js", "/engine.js", "/cover-blank.svg"):
                 return self.send_file(EDITOR / p[1:])
+            if p.startswith("/sounds/") and "/" not in p[8:] and (p.endswith(".mp3") or p.endswith(".json")):  # the free sounds that come with the app
+                return self.send_file(EDITOR / "sounds" / p[8:])
             if p.startswith("/fonts/") and "/" not in p[7:] and p.endswith(".otf"):
                 return self.send_file(EDITOR / "fonts" / p[7:])
             if p.startswith("/media/preview/"):
@@ -215,6 +217,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send_file(safe(WORK / "music", p[len("/media/music/"):]))
             if p == "/api/update":  # is there a newer version of the editor? (the Update ready button)
                 return self.send_json(update_info())
+            if p == "/api/words":  # the time of every word said in a video (2.0 captions); made the first time
+                import words
+                return self.send_json({"words": words.get(PROJ, q.get("src", [""])[0])})
             if p == "/api/library":
                 return self.send_file(WORK / "library.json")
             if p == "/api/wave":  # sound wave of a video, so you can see where the talking and the quiet are
@@ -646,7 +651,8 @@ order, with in/out or dur, motion boxes, "moves" (2.0 movements on the whole pic
 on a row (words, words2..., over, over2...) and riding on the item it starts on: "at" = that item's id, "off" = seconds into it,
 "len"; words have "what" (caption, banner, title, next or an animated style) and "set" {a, b, c}; 2.0 words, marks and shapes
 (bigword, quote, typewriter, arrow, circle, badge, countdown and more, see GUIDE.md "Words, marks and shapes") have "set" with
-their own settings, "pos" {x, y, size} and "moves"). To change the edit, edit that
+their own settings, "pos" {x, y, size} and "moves"; captions, name bars and looks (snow, grain, light leak, vignette, confetti) are
+kinds too; sound effects are pieces with "what": "sound" on the sfx rows, see GUIDE.md). To change the edit, edit that
 file directly: keep it valid JSON, keep existing ids, give new items and pieces a new unique id, times are seconds.
 The editor shows your changes the moment the file changes, and they can press Undo.
 📍 tags in their message mark spots they clicked on the timeline while talking or typing, right where they said "here" or "this one". Each tag says which piece (clip 4 = the 4th piece on the main row) and the time in the video; the part in [brackets] gives the item id and file. Trust the tags over your own guess.
@@ -661,6 +667,8 @@ write are blocked too, so stick to Read, Glob, Grep, ffmpeg, ffprobe, and the ed
 To hear songs (you can't hear audio yourself), run exactly this, on its own: python3 "{app}/edits/listen.py" list
 (one line per song: feel, instruments, speed, big moment, ending), or python3 "{app}/edits/listen.py" "<song>" for full notes
 on one song (its flow over time, big moment and ending). Pick and place music from these notes, not from file names.
+To add captions that follow the voice, run exactly this, on its own: python3 "{app}/edits/words.py" captions {name} <item id or all> [style]
+(styles: capbox, capkaraoke, capbouncy, cappop, caphl, cappill, capemoji). It times every word to the voice.
 Never change or delete files in Originals/. Don't make the finished video (they have a Make the video button).
 Read the video's "brief" in its file before every change; add lasting requests to it.
 How to start a new video (interview, bring in a folder of photos and videos with edits/start.py, build the first draft) and the full
@@ -822,7 +830,8 @@ def chat_with_claude(name, message, context, warm_only=False):
             "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "Bash(ffmpeg:*)", "Bash(ffprobe:*)",
             f"Bash(python3 {ROOT / 'edits' / 'start.py'}:*)", f"Bash(python3 \"{ROOT / 'edits' / 'start.py'}\":*)",
             f"Bash(python3 \"{ROOT / 'edits' / 'look.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'look.py'}:*)",
-            f"Bash(python3 \"{ROOT / 'edits' / 'listen.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'listen.py'}:*)"]
+            f"Bash(python3 \"{ROOT / 'edits' / 'listen.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'listen.py'}:*)",
+            f"Bash(python3 \"{ROOT / 'edits' / 'words.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'words.py'}:*)"]
 
     # Speed (2026-12-02): skip add-ons and connectors for these runs. With them a
     # one-word answer took about 36 s (session-dots reads 11,000+ status files at every step); without, about 3 s.

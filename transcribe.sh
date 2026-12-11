@@ -18,6 +18,8 @@ for f in "$MEDIA"/*.MOV(N) "$MEDIA"/*.mov(N) "$MEDIA"/*.mp4(N) "$MEDIA"/*.MP4(N)
   out="$OUTDIR/$name"
   [ -e "$out.srt" ] && continue
   if ! ffmpeg -v quiet -y -i "$f" -vn -ac 1 -ar 16000 "$TMP/a.wav"; then echo "no audio: $name"; continue; fi
-  whisper-cli -m "$MODEL" -f "$TMP/a.wav" -osrt -of "$out" -np >/dev/null 2>&1 && echo "done: $name"
+  # the .srt has what's said; the .words.json has the time of every word (for captions that follow the voice)
+  whisper-cli -m "$MODEL" -f "$TMP/a.wav" -osrt -ojf -of "$out" -np >/dev/null 2>&1 && echo "done: $name"
+  [ -e "$out.json" ] && { python3 edits/words.py --from-json "$out.json" "$out.words.json"; rm -f "$out.json"; }
 done
 echo "ALL DONE"

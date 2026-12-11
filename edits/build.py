@@ -6,6 +6,7 @@ upright photos (Quick Look), Bold title overlays (Playwright), one normalized
 segment per edit, then join them. Work files go in work/ (ignored by git).
 """
 import json, subprocess, sys, pathlib, importlib, shlex, hashlib
+import sdr
 from space import reuse  # marks a remembered piece as just used, so the space cleanup keeps it
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent  # the editor app
@@ -45,6 +46,7 @@ def proxy(src):
         if subprocess.run(cmd, capture_output=True).returncode != 0:
             # a few long clips fail on Apple's extra data tracks; these flags skip them
             run(cmd + ["--disableSpatialConversion", "--disableMetadataFilter"])
+        sdr.fix(p)  # a file Apple passed through still marked HDR
     return p
 
 

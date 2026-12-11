@@ -1,7 +1,7 @@
 :root{
   --bg:#15171b; --panel:#1d2026; --panel2:#252931; --line:#323743; --text:#e8eaee; --muted:#9aa1ad;
   --accent:#FFD23F; --blue:#4a8cff; --clip:#2f5d9e; --photo:#3d7a5a; --over:#7a4fa8; --words:#b8901a; --music:#3a7f86;
-  --green:#22d36b; --red:#ff4d4d; --sound:#5a6474; --ui:#e8eaee;
+  --green:#22d36b; --red:#ff4d4d; --sound:#5a6474; --sfx:#e0a43a; --ui:#e8eaee;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.35 Inter,system-ui,sans-serif;overflow:hidden}
@@ -670,3 +670,11 @@ body.steps #chatBox{left:auto;right:6px;transform:none;top:6px;bottom:6px;width:
 .dial{position:relative;width:34px;height:34px;border-radius:50%;border:2px solid #cfd3da;flex:none;cursor:grab;margin-right:6px}
 .dial i{position:absolute;left:50%;top:2px;bottom:50%;width:2px;margin-left:-1px;background:#FFD23F;transform-origin:50% 100%;border-radius:1px}
 .card.mv{margin-top:6px}
+
+/* Sounds rows (2.0): sound effects. The thin line is the sound's main moment (its "hit"). */
+.rl.sfx-l,#tlInner .row[data-row^="sfx"],.rl[data-rl^="sfx"]{height:30px}
+.blk.sfx{background:#4a3a1c;border:1px solid var(--sfx);color:#ffe2a8}
+.blk.sfx .lbl{font-size:11px}
+.blk.sfx .hit{position:absolute;top:0;bottom:0;width:2px;background:var(--sfx);opacity:.9;pointer-events:none}
+.fxt[data-fx^="sound:"] .fpv{background-image:none!important;background:linear-gradient(180deg,#3a2f1a,#241d12)}
+.fxt[data-fx^="sound:"] .fpv span{font-size:26px}

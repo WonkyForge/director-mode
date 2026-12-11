@@ -174,6 +174,9 @@ def anim_title(tx):
 FX = "engine"  # pieces.lower() marks 2.0 drawing-engine pieces with this type
 
 
+SOFT_LOOKS = {"grain", "leak", "vignette", "snow"}  # editor/engine.js looks that stay soft when drawn small
+
+
 def fx_piece(fx):
     """A 2.0 piece (editor/engine.js: words, marks, shapes) as a see-through video (made once, then remembered).
     Opens edits/engine.html in a hidden browser, poses the piece at every frame and saves the pictures.
@@ -186,16 +189,20 @@ def fx_piece(fx):
     from playwright.sync_api import sync_playwright
     import tempfile
     n = max(1, int(round(fx.get("len", 3) * FPS)))
+    # soft looks over the whole picture are drawn at half size and scaled back up: film grain is pure noise, and a
+    # full-size picture of it took long enough to save that the browser gave up (2026-12-11)
+    sc = 0.5 if fx.get("what") in SOFT_LOOKS else 1
     with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
         br = pw.chromium.launch(args=["--mute-audio"])
-        pg = br.new_page(viewport={"width": W, "height": H})
-        pg.goto((B.ROOT / "edits" / "engine.html").as_uri() + f"?w={W}&h={H}")
+        pg = br.new_page(viewport={"width": round(W * sc), "height": round(H * sc)})
+        pg.goto((B.ROOT / "edits" / "engine.html").as_uri() + f"?w={W}&h={H}&s={sc}")
         pg.evaluate("p => show(p)", fx)
         for f in range(n):
             pg.evaluate(f"pose({f / FPS})")
-            pg.screenshot(path=f"{d}/{f:05d}.png", omit_background=True)
+            pg.screenshot(path=f"{d}/{f:05d}.png", omit_background=True, timeout=120000)
         br.close()
-        run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", f"{d}/%05d.png", "-c:v", "qtrle", "-pix_fmt", "argb", str(p)])
+        up = ["-vf", f"scale={W}:{H}:flags=bicubic"] if sc != 1 else []
+        run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", f"{d}/%05d.png", *up, "-c:v", "qtrle", "-pix_fmt", "argb", str(p)])
     return p
 
 
@@ -572,6 +579,32 @@ def music_from_pieces(clips, total, out):
     return out
 
 
+SOUNDS = B.ROOT / "editor" / "sounds"  # the free sound effects that come with the app
+
+
+def sounds_track(sounds, total, out):
+    """The sound effects on the Sounds rows (2.0), each at its spot and volume, mixed into one track.
+    sounds: [{"sound": file name in editor/sounds, "start": seconds in the finished video, "in", "len", "vol"}]."""
+    cmd, fc, labels = ["ffmpeg", "-v", "error", "-y"], [], []
+    for s in sounds:
+        f = SOUNDS / pathlib.Path(s["sound"]).name
+        if not f.exists():
+            print("Skipped a sound that isn't there:", s["sound"], flush=True)
+            continue
+        k = len(labels)
+        ln = max(0.05, float(s.get("len", 1)))
+        cmd += ["-i", str(f)]
+        ms = int(round(max(0.0, float(s["start"])) * 1000))
+        fc.append(f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start={float(s.get('in', 0)):.3f}:duration={ln:.3f},"
+                  f"asetpts=PTS-STARTPTS,volume={float(s.get('vol', 1)):.3f},afade=out:st={max(0, ln - 0.03):.3f}:d=0.03,adelay={ms}|{ms}[s{k}]")
+        labels.append(f"[s{k}]")
+    if not labels:
+        return None
+    fc.append("".join(labels) + f"amix=inputs={len(labels)}:normalize=0:duration=longest,apad,atrim=0:{total:.3f}[x]")
+    run(cmd + ["-filter_complex", ";".join(fc), "-map", "[x]", "-ar", "48000", "-t", f"{total:.3f}", str(out)])
+    return out
+
+
 def main(name):
     global W, H
     proj = json.loads((B.PROJ.videos / f"{name}.json").read_text())
@@ -582,6 +615,12 @@ def main(name):
     # 2.0: words and pictures on top are pieces that ride on a main-row item; put them back on their items
     import pieces as PC
     PC.to_v2(proj, {it["id"]: it["_start"] for it in items})
+    starts0 = {it["id"]: it["_start"] for it in items}
+    sounds = []
+    for sp in proj.get("pieces") or []:  # sound effects: where each one starts on the editor's timeline
+        if sp.get("what") == "sound" and sp.get("sound"):
+            t, _ = PC.place(sp, items, starts0)
+            sounds.append({**sp, "start": t})
     PC.lower(proj, {it["id"]: it["_start"] for it in items})
     for c in (proj.get("music") or {}).get("clips") or []:  # music pieces ride along with the clip they start on
         at = next((it for it in items if it["id"] == c.get("at")), None)
@@ -615,13 +654,15 @@ def main(name):
     mus = proj.get("music") or {}
     first = mus.get("track") or mus.get("song")
     pieces = mus.get("clips")
+
+    def real(t):  # a time on the editor's timeline -> the same moment in the finished video
+        for (ps, pd), it in zip(reversed(planned), reversed(items)):
+            if t >= ps - 1e-6:
+                return it["_start"] + (t - ps)
+        return t
+    sfx = sounds_track([{**x, "start": real(x["start"])} for x in sounds], total, wd / "sounds.wav") if sounds else None
     if pieces is not None or first:
         if pieces is not None:
-            def real(t):  # a time on the editor's timeline -> the same moment in the finished video
-                for (ps, pd), it in zip(reversed(planned), reversed(items)):
-                    if t >= ps - 1e-6:
-                        return it["_start"] + (t - ps)
-                return t
             moved = [{**c, "start": real(c["start"]), "len": real(c["start"] + c["len"]) - real(c["start"])} for c in pieces]
             song = music_from_pieces(moved, total, wd / "music.wav")
             for it in items:  # each piece has its own volume now
@@ -642,8 +683,11 @@ def main(name):
         for i in range(1, len(items)):
             if abs(lv[i] - lv[i - 1]) > 1e-4:
                 expr += f"+({lv[i] - lv[i - 1]:.4f})*clip((t-{items[i]['_start']:.3f})/0.5+0.5,0,1)"
-        fc = f"[1:a]volume='{expr}':eval=frame[m];[0:a][m]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]"
-        run(["ffmpeg", "-v", "error", "-y", "-i", str(plain), "-i", str(song), "-filter_complex", fc,
+        fc = f"[1:a]volume='{expr}':eval=frame[m];[0:a][m]{'[2:a]' if sfx else ''}amix=inputs={3 if sfx else 2}:normalize=0,alimiter=limit=0.95[a]"
+        run(["ffmpeg", "-v", "error", "-y", "-i", str(plain), "-i", str(song), *(["-i", str(sfx)] if sfx else []), "-filter_complex", fc,
+             "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(final)])
+    elif sfx:  # no music, but sound effects
+        run(["ffmpeg", "-v", "error", "-y", "-i", str(plain), "-i", str(sfx), "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]",
              "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(final)])
     else:
         run(["ffmpeg", "-v", "error", "-y", "-i", str(plain), "-c", "copy", "-movflags", "+faststart", str(final)])

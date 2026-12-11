@@ -9,7 +9,7 @@ import json, subprocess, pathlib, re, sys, datetime, concurrent.futures as cf, s
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "edits"))
-import paths
+import paths, sdr
 PROJ = paths.current()  # the open project (or AVE_PROJECT)
 CLOCK = PROJ.info().get("clock_hours")  # optional: hours ahead of UTC where it was filmed (a trip abroad)
 MEDIA, WORK = PROJ.media, PROJ.work
@@ -41,6 +41,7 @@ def preview(mov):
         sh(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
             "-movflags", "+faststart", str(out)])
         tmp.unlink()
+        sdr.fix(out, crf="20")  # a file Apple passed through still marked HDR
     th = THUMB / (mov.name + ".jpg")
     if out.exists() and not th.exists():
         sh(["ffmpeg", "-v", "error", "-y", "-ss", "0.5", "-i", str(out), "-frames:v", "1", "-vf", "scale=320:-2", str(th)])
