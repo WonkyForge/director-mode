@@ -615,6 +615,8 @@ def main(name):
     # 2.0: words and pictures on top are pieces that ride on a main-row item; put them back on their items
     import pieces as PC
     PC.to_v2(proj, {it["id"]: it["_start"] for it in items})
+    import places
+    places.fill(proj, B.PROJ)  # a map Claude wrote with only place names gets its spots
     starts0 = {it["id"]: it["_start"] for it in items}
     sounds = []
     for sp in proj.get("pieces") or []:  # sound effects: where each one starts on the editor's timeline

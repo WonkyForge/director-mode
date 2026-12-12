@@ -220,6 +220,11 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/words":  # the time of every word said in a video (2.0 captions); made the first time
                 import words
                 return self.send_json({"words": words.get(PROJ, q.get("src", [""])[0])})
+            if p == "/api/place":  # where a place is (2.0 maps): the town list, then one saved online lookup
+                import places
+                return self.send_json({"place": places.find(q.get("q", [""])[0], PROJ)})
+            if p.startswith("/maps/") and p[6:] in ("outlines.js", "CREDITS.md"):  # map outlines that come with the app
+                return self.send_file(EDITOR / "maps" / p[6:])
             if p == "/api/library":
                 return self.send_file(WORK / "library.json")
             if p == "/api/wave":  # sound wave of a video, so you can see where the talking and the quiet are
@@ -669,6 +674,8 @@ To hear songs (you can't hear audio yourself), run exactly this, on its own: pyt
 on one song (its flow over time, big moment and ending). Pick and place music from these notes, not from file names.
 To add captions that follow the voice, run exactly this, on its own: python3 "{app}/edits/words.py" captions {name} <item id or all> [style]
 (styles: capbox, capkaraoke, capbouncy, cappop, caphl, cappill, capemoji). It times every word to the voice.
+Maps (maproute, mapflight, mappin) need only place names in from and to; the editor finds the spots. To check one, run exactly
+this, on its own: python3 "{app}/edits/places.py" "<place>"
 Never change or delete files in Originals/. Don't make the finished video (they have a Make the video button).
 Read the video's "brief" in its file before every change; add lasting requests to it.
 How to start a new video (interview, bring in a folder of photos and videos with edits/start.py, build the first draft) and the full
@@ -831,7 +838,8 @@ def chat_with_claude(name, message, context, warm_only=False):
             f"Bash(python3 {ROOT / 'edits' / 'start.py'}:*)", f"Bash(python3 \"{ROOT / 'edits' / 'start.py'}\":*)",
             f"Bash(python3 \"{ROOT / 'edits' / 'look.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'look.py'}:*)",
             f"Bash(python3 \"{ROOT / 'edits' / 'listen.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'listen.py'}:*)",
-            f"Bash(python3 \"{ROOT / 'edits' / 'words.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'words.py'}:*)"]
+            f"Bash(python3 \"{ROOT / 'edits' / 'words.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'words.py'}:*)",
+            f"Bash(python3 \"{ROOT / 'edits' / 'places.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'places.py'}:*)"]
 
     # Speed (2026-12-02): skip add-ons and connectors for these runs. With them a
     # one-word answer took about 36 s (session-dots reads 11,000+ status files at every step); without, about 3 s.

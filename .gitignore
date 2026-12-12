@@ -19,3 +19,6 @@ music/
 .tools/
 my-style.txt
 NOTES.md
+
+# the town list (GeoNames) is downloaded by setup on each Mac, not kept in git
+editor/maps/places.txt

@@ -153,9 +153,40 @@ function playSounds(t) {
 }
 // sounds for the next moments load early, so the first one isn't late
 function warmSounds() { PCS().forEach(p => { if (isSound(p) && !sfxAudio.has(p.id)) { const a = new Audio('sounds/' + encodeURIComponent(p.sound)); a.preload = 'auto'; a._file = p.sound; sfxAudio.set(p.id, a); } }); }
-const FX_ICON = {words: 'Aa', marks: '✎', shapes: '●', overall: '❄'};
+const FX_ICON = {words: 'Aa', marks: '✎', shapes: '●', overall: '❄', maps: '⌖'};
+/* Maps (2.0 Stage 6): a map needs the spot of each place ([longitude, latitude] in set.fromLL / set.toLL). Claude saves them;
+   otherwise the editor asks the Mac (edits/places.py: the town list, then one saved online lookup) and saves them in the file,
+   so the finished video never looks anything up. "Follow the roads" keeps the road's points in set.road. */
+let mapsIn = false;
+const mapAsk = new Set();
+function mapSpots(p) {
+  if (!(window.isMap && isMap(p.what))) return;
+  if (!mapsIn && window.mapsReady) mapsReady().then(() => { mapsIn = true; renderFrame(); });
+  const k = p.set || {};
+  (p.what === 'mappin' ? ['to'] : ['from', 'to']).forEach(w => {
+    const name = k[w]; if (!name || Array.isArray(k[w + 'LL'])) return;
+    const ask = p.id + '|' + w + '|' + name; if (mapAsk.has(ask)) return; mapAsk.add(ask);
+    fetch('/api/place?q=' + encodeURIComponent(name)).then(r => r.json()).then(j => {
+      const cur = pieceById(p.id); if (!cur || (cur.set || {})[w] !== name) return;
+      if (j.place) { cur.set = {...cur.set, [w + 'LL']: j.place.ll}; changed(); renderFrame(); }
+      else status(`I can't find "${name}" on the map. Try adding the state or country, like "Paris, TX".`);
+    }).catch(() => mapAsk.delete(ask));
+  });
+  if (p.what === 'maproute' && k.roads && !k.plane && !Array.isArray(k.road) && Array.isArray(k.fromLL) && Array.isArray(k.toLL)) mapRoad(p);
+}
+function mapRoad(p) {  // the free OSRM route finder; if it can't, the line stays a curve
+  const k = p.set, ask = 'road|' + p.id + '|' + k.fromLL + '|' + k.toLL; if (mapAsk.has(ask)) return; mapAsk.add(ask);
+  fetch(`https://router.project-osrm.org/route/v1/driving/${k.fromLL.join(',')};${k.toLL.join(',')}?overview=full&geometries=geojson`).then(r => r.json()).then(j => {
+    const cur = pieceById(p.id); if (!cur || !cur.set.roads) return;
+    const pts = j.routes && j.routes[0] && j.routes[0].geometry.coordinates;
+    if (!pts) return status('No roads found between those places, so the line stays a curve');
+    const n = Math.min(150, pts.length), out = Array.from({length: n}, (_, i) => pts[Math.round(i * (pts.length - 1) / (n - 1))].map(v => Math.round(v * 1e4) / 1e4));
+    cur.set = {...cur.set, road: out}; changed(); renderFrame();
+  }).catch(() => status("Couldn't reach the road finder, so the line stays a curve"));
+}
 function placePieces() {
   PCS().forEach(p => {
+    mapSpots(p);
     if (!p.row) p.row = homeOf(p.what);
     if (!(p.len > 0)) p.len = 3;
     const it = p.at && findItem(p.at);
@@ -829,7 +860,7 @@ const FX_KINDS = [
   {id: 'lower', ic: '▭', name: 'Name bars', hint: 'Name bars (lower thirds) that come in under someone. Drag one onto a clip where they show up.', ask: 'put a name bar on Grandma when she talks'},
   {id: 'marks', ic: '✎', name: 'Marks', hint: 'Hand-drawn arrows, circles, underlines and boxes that draw themselves on. Drag one onto an Over row, then drag it on the picture to point at things.', ask: 'circle the dog'},
   {id: 'shapes', ic: '●', name: 'Shapes', hint: 'Number badges, check marks, callouts, countdowns. Drag one onto an Over row.', ask: 'add a big number 1 badge'},
-  {id: 'maps', ic: '⌖', name: 'Maps', soon: true, hint: 'A route on a real map, a flight, a pin drop.', ask: 'show a map from Atlanta to Gulf Shores'},
+  {id: 'maps', ic: '⌖', name: 'Maps', hint: 'A route on a real map, a flight, or a pin drop. Drag one onto the Over row, then type the places in the side panel.', ask: 'show a map from Atlanta to Gulf Shores'},
   {id: 'overall', ic: '❄', name: 'Over all', hint: 'Looks over the picture: snow, film grain, light leaks, a vignette, confetti. Drag one onto the Over row, then use Cover the whole video if you want it everywhere.', ask: 'add soft snow over the whole video'},
   {id: 'sounds', ic: '🔊', name: 'Sounds', hint: 'Whooshes, pops, clicks and more on their own Sounds row. Click one to hear it; drag it onto the timeline and its main moment lands right there.', ask: 'add a whoosh when the title comes in'},
   {id: 'trans', ic: '⧓', name: 'Transitions', hint: 'How one piece changes into the next. Drag one onto a clip: it goes on the change after that clip.', ask: 'put a crossfade between every photo'},
@@ -846,7 +877,7 @@ function renderEffects() {
   let h = '';
   const fxGroup = grp => { let out = '', last = ''; Object.values(window.FX_KINDS || {}).filter(x => x.group === grp).forEach(x => { if (x.sub !== last) { out += `<div class="fxHead">${esc(x.sub)}</div>`; last = x.sub; } out += tileHTML('fx:' + x.id, x.label, `<div class="fxmini" data-k="${x.id}"></div>`); }); return out; };
   if (k.id === 'words') h = '<div class="fxHead">Simple words</div>' + WORD_KINDS().map(([v, n, sample]) => tileHTML('words:' + v, n, `<span>${esc(sample)}</span>`)).join('') + fxGroup('words');
-  else if (k.id === 'marks' || k.id === 'shapes' || k.id === 'captions' || k.id === 'lower' || k.id === 'overall') h = fxGroup(k.id);
+  else if (k.id === 'marks' || k.id === 'shapes' || k.id === 'captions' || k.id === 'lower' || k.id === 'overall' || k.id === 'maps') h = fxGroup(k.id);
   else if (k.id === 'moves') h = '<div class="fxHead">Slow moves across a photo</div>' + MOVE_NAMES.map(([v, n]) => tileHTML('moves:' + v, n, '', 'On a photo')).join('') +
     '<div class="fxHead">Movements for words, marks, shapes, or a whole photo or clip</div>' + (window.FX_MOVES || []).map(m => tileHTML('fxmove:' + m.id, m.label, '<span>Aa</span>', m.when === 'in' ? 'Coming in' : m.when === 'out' ? 'Going out' : 'All along')).join('');
   else if (k.id === 'tricks') h = '<div class="fxHead">On a photo or clip</div>' + tileHTML('trick:punch', 'Punch in', '<span>⊕</span>', 'At a moment') +
@@ -857,6 +888,7 @@ function renderEffects() {
   else h = `<div class="fxSoon"><b>${esc(k.name)}</b> come in a later 2.0 step. ${esc(k.hint)}</div>`;
   g.innerHTML = h;
   // the new kinds show a real little picture of themselves (drawn by the engine, a moment in)
+  if (k.id === 'maps' && !mapsIn && window.mapsReady) mapsReady().then(() => { mapsIn = true; if (fxTab === 'maps') renderEffects(); });
   g.querySelectorAll('.fxmini').forEach(el => {
     const kd = FXK(el.dataset.k), w = el.parentElement.clientWidth || 120;
     // drawn on a small frame, so the little picture shows the piece big enough to see
@@ -2082,7 +2114,8 @@ function renderFxPanel(el, it, p) {
     main += f.t === 'size' ? fxControl(f, {size: pos.size}, 'data-fxp="size"') : fxControl(f, k, `data-fxk="${f.k}"`);
   });
   main += field('Starts at', `<input type="number" step="0.1" data-fxt="off" value="${p.off}" title="Seconds after the clip under it starts"> s`) + field('Lasts', `<input type="number" step="0.1" min="0.3" data-fxt="len" value="${p.len}"> s`);
-  if (!kd.full) main += posHTML(pos, kd.pos, 'data-fxpos', 'data-fxhome');
+  if (!(kd.full || (kd.fullIf && kd.fullIf(k)))) main += posHTML(pos, kd.pos, 'data-fxpos', 'data-fxhome');
+  if (kd.group === 'maps') main += `<div class="note">Map: Natural Earth and US Census. Place data from GeoNames and © OpenStreetMap contributors.</div>`;
   if (kd.group === 'overall') main += `<div class="row2"><button class="mini" data-fxcover>Cover the whole video</button></div>`;
   h += `<div class="card plain">${main}</div>`;
   const mv = movesHTML(moves, FX_MOVES);
@@ -2148,6 +2181,8 @@ function fxPanelChange(t, value) {
     if (f && f.t === 'color') { const hx = toHex(v); if (!hx) return true; p.set = {...fxSettings(p), [key]: hx}; }
     else if (f && f.t === 'dial') p.set = {...fxSettings(p), [key]: ((Math.round(v) % 360) + 360) % 360};
     else p.set = {...fxSettings(p), [key]: v};
+    if (isMap(p.what) && (key === 'from' || key === 'to')) { delete p.set[key + 'LL']; delete p.set.road; clearTimeout(fxPanelChange.mapT); fxPanelChange.mapT = setTimeout(() => { mapSpots(p); }, 700); }
+    if (isMap(p.what) && (key === 'roads' || key === 'plane')) { delete p.set.road; if (key === 'roads' && v) status('Looking up the roads…'); mapSpots(p); }
     if (f && f.t === 'color') { const d = t.closest('details'); if (d) { d.querySelector('summary i').style.background = p.set[key]; d.querySelector('summary span').textContent = p.set[key]; } }
     if (f && (f.t === 'select' || f.t === 'toggle')) renderInspectorSoon();
   } else if (t.dataset.fxp) p.pos = {...fxPos(p), size: v};

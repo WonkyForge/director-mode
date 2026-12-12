@@ -737,6 +737,112 @@
       }
     }, moves: [OUT('fade', 0.6)]});
 
+  /* ---------------- Maps (2.0 Stage 6): Map route, Flight map, Pin drop on real outlines ----------------
+     Outlines ship with the app (editor/maps/outlines.js: Natural Earth countries, US states). The places are spots in the
+     piece's settings (fromLL / toLL, [longitude, latitude]): Claude saves them, or the editor finds them (edits/places.py),
+     so the finished video never looks anything up. "Follow the roads" keeps the road's points in set.road the same way. */
+  const D2R = Math.PI / 180;
+  const merc = ([lon, lat]) => [lon, Math.log(Math.tan(Math.PI / 4 + clamp(lat, -84, 84) * D2R / 2)) / D2R];
+  let GEO = null, geoLoad = null;
+  function topoRings(topo, obj) {
+    const t = topo.transform, arcs = topo.arcs.map(a => { let x = 0, y = 0; return a.map(([dx, dy]) => { x += dx; y += dy; return t ? [x * t.scale[0] + t.translate[0], y * t.scale[1] + t.translate[1]] : [dx, dy]; }); });
+    const arc = i => i >= 0 ? arcs[i] : arcs[~i].slice().reverse();
+    const ring = idx => { const out = []; idx.forEach((i, k) => { const a = arc(i); out.push(...(k ? a.slice(1) : a)); }); return out; };
+    return topo.objects[obj].geometries.map(g => {
+      const polys = g.type === 'Polygon' ? [g.arcs] : g.type === 'MultiPolygon' ? g.arcs : [], rings = [];
+      polys.forEach(pp => pp.forEach(r => rings.push(ring(r))));
+      return {id: g.id, rings: rings.map(r => { const m = r.map(merc); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; m.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }); return {m, b: [x0, y0, x1, y1]}; })};
+    });
+  }
+  // Load the outlines once (a script tag works in the editor and in the finished video's hidden page). Resolves when ready.
+  root.mapsReady = () => geoLoad || (geoLoad = new Promise(res => {
+    if (root.MAP_OUTLINES || typeof document === 'undefined') return res();
+    const sc = document.createElement('script'); sc.src = (root.MAP_BASE || 'maps/') + 'outlines.js'; sc.onload = sc.onerror = () => res(); document.head.appendChild(sc);
+  }).then(() => { const O = root.MAP_OUTLINES; if (O) GEO = {countries: topoRings(O.world, 'countries').filter(f => f.id !== '840'), nation: topoRings(O.us, 'nation'), states: topoRings(O.us, 'states')}; }));
+  const MAP_KNOWN = {atlanta: [-84.388, 33.749], 'gulf shores': [-87.701, 30.246], 'new york': [-74.006, 40.714]};
+  root.isMap = what => /^map(route|flight|pin)$/.test(what || '');
+  const MAPSTY = {
+    route: {sea: '#b9d3e6', land: '#f1ead8', other: '#e6dfcb', edge: '#cdbf9c', line: '#e33333', dot: '#111111', txt: '#222222', halo: '#ffffff'},
+    flight: {sea: '#10202f', land: '#24384d', other: '#1d3043', edge: '#3c5873', line: '#FFD23F', dot: '#ffffff', txt: '#ffffff', halo: '#0b1622'},
+  };
+  function arcLL(a, b, lift) {
+    const out = [], [x0, y0] = a, [x1, y1] = b, dx = x1 - x0, dy = y1 - y0, cx = (x0 + x1) / 2 - dy * lift * 2, cy = (y0 + y1) / 2 + dx * lift * 2;
+    for (let i = 0; i <= 60; i++) { const t = i / 60, u = 1 - t; out.push([u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1]); }
+    return out;
+  }
+  const llOk = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+  let mapN = 0;
+  function mapSVG(k, kind, W, H) {
+    const pin = kind === 'mappin', flight = kind === 'mapflight' || (!pin && !!k.plane), sty = MAPSTY[flight ? 'flight' : 'route'];
+    const note = t => ({svg: `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" style="display:block;background:${sty.sea}"><text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="${(Math.min(W, H * 1.6) / 22).toFixed(1)}" font-family="Inter,system-ui,sans-serif" fill="${sty.txt}">${esc(t)}</text></svg>`, wait: true});
+    if (!GEO) return note('Loading the map…');
+    const A = llOk(k.fromLL) ? k.fromLL : MAP_KNOWN[String(k.from || '').toLowerCase().trim()], B = llOk(k.toLL) ? k.toLL : MAP_KNOWN[String(k.to || '').toLowerCase().trim()];
+    if ((!pin && !llOk(A)) || !llOk(B)) return note(`Finding ${(!pin && !llOk(A)) ? k.from || 'the start' : k.to || 'the place'}…`);
+    const line = pin ? [B] : (!flight && k.roads && Array.isArray(k.road) && k.road.length > 1) ? k.road : arcLL(A, B, flight ? 0.22 : 0.08);
+    const pts = line.map(merc);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    pts.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    let sx = Math.max(x1 - x0, pin ? 3 : 0.6), sy = Math.max(y1 - y0, pin ? 2 : 0.4);
+    const pad = 0.45 / (k.zoom || 1);
+    sx *= 1 + pad * 2; sy *= 1 + pad * 2;
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (sx / sy > W / H) sy = sx * H / W; else sx = sy * W / H;
+    const bx0 = cx - sx / 2, by1 = cy + sy / 2, sc = W / sx;
+    const P = ([x, y]) => [(x - bx0) * sc, (by1 - y) * sc];
+    const vis = b => b[2] >= bx0 && b[0] <= bx0 + sx && b[3] >= by1 - sy && b[1] <= by1;
+    const pathOf = feats => feats.map(f => f.rings.filter(r => vis(r.b)).map(r => 'M' + r.m.map(q => { const [a, b] = P(q); return a.toFixed(1) + ',' + b.toFixed(1); }).join('L') + 'Z').join('')).join('');
+    const U = Math.min(W, H * 1.6), sw = Math.max(0.6, U / 900), r = U / 80, proj = pts.map(P);
+    const d = 'M' + proj.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join('L');
+    const lbl = (q, t, anchor, dy = -U / 38) => t ? `<text x="${q[0].toFixed(1)}" y="${(q[1] + dy).toFixed(1)}" text-anchor="${anchor}" font-size="${(U / 26).toFixed(1)}" font-weight="800" font-family="Inter,system-ui,sans-serif" fill="${sty.txt}" stroke="${sty.halo}" stroke-width="${(U / 130).toFixed(1)}" paint-order="stroke">${esc(t)}</text>` : '';
+    const a0 = proj[0], a1 = proj[proj.length - 1], anc = q => q[0] < W * 0.2 ? 'start' : q[0] > W * 0.8 ? 'end' : 'middle', id = 'mk' + (++mapN);
+    const col = k.color || sty.line;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" style="display:block;background:${sty.sea}">
+      <path d="${pathOf(GEO.countries)}" fill="${sty.other}" stroke="${sty.edge}" stroke-width="${sw}"/>
+      <path d="${pathOf(GEO.nation)}" fill="${sty.land}" stroke="${sty.edge}" stroke-width="${sw}"/>
+      <path d="${pathOf(GEO.states)}" fill="none" stroke="${sty.edge}" stroke-width="${sw * 0.8}" stroke-dasharray="${sw * 3} ${sw * 2}"/>`;
+    if (pin) svg += `<g transform="translate(${a0[0].toFixed(1)},${a0[1].toFixed(1)})"><g class="mpin"><path d="M0 0 C${-r * 3} ${-r * 4} ${-r * 3} ${-r * 8} 0 ${-r * 8} C${r * 3} ${-r * 8} ${r * 3} ${-r * 4} 0 0Z" fill="${col}" stroke="#fff" stroke-width="${sw * 1.5}"/><circle cy="${-r * 5.6}" r="${r * 1.1}" fill="#fff"/></g></g>${lbl(a0, k.to, 'middle', U / 14)}`;
+    else svg += `<mask id="${id}"><path class="mrev" d="${d}" fill="none" stroke="#fff" stroke-width="${sw * 14}" stroke-linecap="round" pathLength="1000" stroke-dasharray="1000"/></mask>
+      <path d="${d}" fill="none" stroke="${col}" stroke-width="${sw * 3.2}" stroke-linecap="round" stroke-linejoin="round" ${k.line === 'solid' ? '' : `stroke-dasharray="${sw * 7} ${sw * 5}"`} mask="url(#${id})"/>
+      <circle cx="${a0[0].toFixed(1)}" cy="${a0[1].toFixed(1)}" r="${r}" fill="${sty.dot}" stroke="${sty.halo}" stroke-width="${sw}"/>
+      <circle class="mend" cx="${a1[0].toFixed(1)}" cy="${a1[1].toFixed(1)}" r="${r * 1.2}" fill="${col}" stroke="${sty.halo}" stroke-width="${sw}"/>
+      ${lbl(a0, k.from, anc(a0))}${lbl(a1, k.to, anc(a1))}
+      ${flight ? `<g class="mplane"><text font-size="${(U / 16).toFixed(1)}" text-anchor="middle" dominant-baseline="central" fill="#fff" stroke="${sty.halo}" stroke-width="${sw}" paint-order="stroke">✈</text></g>` : ''}`;
+    return {svg: svg + '</svg>', pts: proj, H};
+  }
+  const mapFields = pin => [...(pin ? [] : [F.text('from', 'From')]), F.text('to', pin ? 'Place' : 'To'),
+    ...(pin ? [] : [F.select('line', 'Line', [['dashes', 'Dashes'], ['solid', 'Solid']])]), F.color('color', pin ? 'Pin color' : 'Line color'),
+    F.toggle('full', 'Fill the screen'), F.range('zoom', 'Zoom', 0.5, 3, 0.05, 'pct', ['out', 'in']), F.range('speed', 'Draw time', 0.5, 4, 0.1, 'sec'), F.size()];
+  const mapKind = (id, label, o) => K(id, {group: 'maps', sub: 'Maps', label, row: 'over', len: 5, pos: {x: 0.7, y: 0.36},
+    fullIf: k => !!k.full, html: () => '<div class="mapbox"></div>', moves: [IN('pop', 0.5), OUT('fade', 0.4)], ...o,
+    tick: (el, k, q) => {
+      const fe = el.parentNode, DW = parseFloat(fe.style.width), DH = parseFloat(fe.style.height);
+      const W = Math.round(k.full ? DW : Math.min(DH * 0.58, DW * 0.86)), H = Math.round(k.full ? DH : W * 36 / 58);
+      const box = el.firstChild, key = JSON.stringify([k, W, H, !!GEO]);
+      if (el._mk !== key) {
+        if (!GEO) root.mapsReady();
+        const m = mapSVG(k, id, W, H); el._m = m; el._mk = m.wait ? null : key;
+        Object.assign(box.style, {width: W + 'px', height: H + 'px', borderRadius: k.full ? '0' : Math.round(H * 0.055) + 'px', boxShadow: k.full ? 'none' : `0 ${H * 0.045}px ${H * 0.11}px rgba(0,0,0,.6)`});
+        box.innerHTML = m.svg;
+      }
+      const m = el._m; if (!m || m.wait) return;
+      const p = easeInOut((q - 0.3) / (k.speed || 1.5));
+      const rev = box.querySelector('.mrev'); if (rev) rev.style.strokeDashoffset = String(1000 * (1 - p));
+      const end = box.querySelector('.mend'); if (end) end.style.opacity = p >= 0.99 ? 1 : 0.25;
+      const pl = box.querySelector('.mplane');
+      if (pl) {
+        const pts = m.pts, f0 = p * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(f0)), a = pts[i], b = pts[i + 1], f = f0 - i;
+        pl.setAttribute('transform', `translate(${(a[0] + (b[0] - a[0]) * f).toFixed(1)},${(a[1] + (b[1] - a[1]) * f).toFixed(1)}) rotate(${(Math.atan2(b[1] - a[1], b[0] - a[0]) / D2R).toFixed(0)})`);
+        pl.style.opacity = p > 0.01 && p < 0.995 ? 1 : 0;
+      }
+      const pin = box.querySelector('.mpin');
+      if (pin) { const qq = clamp(((q - 0.3) / (k.speed || 1.5)) * 1.6, 0, 1); pin.style.transform = `translateY(${((1 - qq * qq) * -m.H * 0.5).toFixed(1)}px)`; pin.style.opacity = qq > 0 ? 1 : 0; }
+    }});
+  // the starting places' spots are known, so the shelf's little pictures need no lookups (any other place needs its own spot)
+  mapKind('maproute', 'Map route', {set: {from: 'Atlanta', to: 'Gulf Shores', line: 'dashes', color: '#e33333', plane: false, roads: false, full: false, zoom: 1, speed: 1.5},
+    fields: [...mapFields(false).slice(0, 2), F.toggle('roads', 'Follow the roads', k => !k.plane), ...mapFields(false).slice(2, 4), F.toggle('plane', 'Fly instead'), ...mapFields(false).slice(4)]});
+  mapKind('mapflight', 'Flight map', {set: {from: 'Atlanta', to: 'New York', line: 'dashes', color: '#FFD23F', full: false, zoom: 1, speed: 2}, fields: mapFields(false)});
+  mapKind('mappin', 'Pin drop', {set: {to: 'Gulf Shores', color: '#e33333', full: false, zoom: 1, speed: 1}, fields: mapFields(true)});
+
   /* ---------------- Movements on words and shapes ----------------
      A move is {what, when: in | out | all, len (seconds, for in and out), and its own knobs}. */
   const M = (id, label, when, x = {}) => ({id, label, when, ...x});
@@ -877,19 +983,20 @@
   root.buildFx = function (el, piece, W, H) {
     const kd = KINDS[piece.what]; if (!kd) return null;
     const k = root.fxSettings(piece), pos = root.fxPos(piece), moves = root.fxMoves(piece), len = piece.len || kd.len, u = W / 1920;
-    el.innerHTML = `<div class="fe" style="width:${W}px;height:${H}px;--dw:${W}px;--dh:${H}px">${kd.back ? kd.back(k) : ''}<div class="fx-el fx-${kd.id}${kd.full ? ' full' : ''}">${kd.html(k, piece)}</div></div>`;
+    const full = kd.full || (kd.fullIf && kd.fullIf(k));
+    el.innerHTML = `<div class="fe" style="width:${W}px;height:${H}px;--dw:${W}px;--dh:${H}px">${kd.back ? kd.back(k) : ''}<div class="fx-el fx-${kd.id}${full ? ' full' : ''}">${kd.html(k, piece)}</div></div>`;
     const box = el.querySelector('.fx-el'), back = el.querySelector('.bk'), color = k.color;
     if (k.ff) box.style.fontFamily = k.ff;
     if (color && kd.group === 'words') box.style.color = color;
-    const base = kd.full ? '' : `translate(-50%,-50%)`;
+    const base = full ? '' : `translate(-50%,-50%)`;
     const own = `${kd.id === 'bigword' ? `rotate(${(k.tilt || 0) > 180 ? k.tilt - 360 : k.tilt || 0}deg) ` : ''}scale(${pos.size || 1})`;
-    if (!kd.full) { box.style.left = (pos.x * W) + 'px'; box.style.top = (pos.y * H) + 'px'; }
+    if (!full) { box.style.left = (pos.x * W) + 'px'; box.style.top = (pos.y * H) + 'px'; }
     const pose = t => {
       const q = Number.isFinite(t) ? Math.max(0, t) : 0;
       if (kd.tick) kd.tick(box, k, q, len, piece);
       let op = 1, tf = '', clip = '', filt = '';
       moves.forEach(m => { const o = moveFx(m, q, len, u, W); op *= o.op; if (o.tf) tf += ' ' + o.tf; if (o.clip) clip = o.clip; if (o.filt) filt += ' ' + o.filt; });
-      box.style.opacity = op; box.style.transform = `${base} ${tf} ${kd.full ? '' : own}`.replace(/\s+/g, ' ').trim();
+      box.style.opacity = op; box.style.transform = `${base} ${tf} ${full ? '' : own}`.replace(/\s+/g, ' ').trim();
       box.style.clipPath = clip; box.style.filter = filt.trim();
       if (back) back.style.opacity = op;
     };
@@ -903,6 +1010,7 @@
     .fe .bk{position:absolute;inset:0}
     .fx-el{position:absolute;white-space:nowrap;transform-origin:50% 50%;line-height:1;text-align:center}
     .fx-el[class*="fx-cap"]{white-space:normal}
+    .fx-el[class*="fx-map"] .mapbox{position:relative;overflow:hidden}
     .fx-el.full{inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
     .fx-el .ch,.fx-el .kw{display:inline-block;white-space:pre}
     .fx-bigword{font-weight:900;font-size:216px;letter-spacing:-.01em;-webkit-text-stroke:4px #111;text-shadow:0 11px 0 #111}
