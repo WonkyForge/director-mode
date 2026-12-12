@@ -16,6 +16,7 @@ If the editor isn't set up on this Mac yet, or a helper program seems to be miss
   - The rest of `.helper` is rebuildable. If they ask about disk space: `python3 edits/space.py report` shows sizes, and the **Free up space** button in My Projects clears leftovers from making videos (`python3 edits/space.py free` does the same).
   - `.project/transcripts/<file>.srt`: what's said in each video, with times.
 - The project open in the editor is named in `<My Video Projects>/.last-opened.txt`.
+- **Our year (sample)** is a project setup makes from free Pexels clips and photos, to show what the editor can do. If someone wants to try things or learn, point them to it. Its clips can be used in other videos too (bring them in with start.py from its Originals folder).
 
 ## Starting a new video
 Go one step at a time. Don't rush to build.

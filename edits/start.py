@@ -1,6 +1,6 @@
 """Start a video from a folder of photos and videos, in one step (2026-12-04). Claude runs this; see GUIDE.md.
 
-  python3 edits/start.py "<folder>" [--project "<title>"]
+  python3 edits/start.py "<folder>" [--project "<title>"] [--keep-open]
 
 - With --project: makes that project (or uses it, if one has that name). Without: adds to the project open in the editor.
 - Copies the photos and videos from the folder (and its subfolders) into the project's Originals. The folder itself is
@@ -48,6 +48,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("folder")
     ap.add_argument("--project")
+    ap.add_argument("--keep-open", action="store_true", help="don't switch the editor to this project (setup's sample)")
     a = ap.parse_args()
     folder = pathlib.Path(a.folder).expanduser()
     if not folder.is_dir():
@@ -59,7 +60,8 @@ def main():
     else:
         p = paths.current()
     p.make()
-    paths.set_current(p)
+    if not a.keep_open:
+        paths.set_current(p)
 
     files = sorted(f for f in folder.rglob("*") if f.is_file() and not any(part.startswith(".") for part in f.relative_to(folder).parts))
     counts = {"videos": 0, "photos": 0, "songs": 0, "skipped": 0}
@@ -75,7 +77,8 @@ def main():
         + (f", {counts['songs']} songs (to the music folder)" if counts["songs"] else "")
         + (f" ({counts['skipped']} were already there)" if counts["skipped"] else ""))
 
-    tell_editor(p)
+    if not a.keep_open:
+        tell_editor(p)
     env = {**os.environ, "AVE_PROJECT": str(p.root)}
     app = paths.APP
     for step, cmd in (("Live Photo clips", [sys.executable, str(app / "editor" / "prepare_live.py")]),
@@ -86,7 +89,8 @@ def main():
         if r.returncode != 0:
             say(f"  That step had a problem: {(r.stderr or r.stdout).strip()[-400:]}")
     p.save_info(status="active")
-    tell_editor(p)
+    if not a.keep_open:
+        tell_editor(p)
     lib = p.work / "library.json"
     n = json.loads(lib.read_text()) if lib.exists() else {"videos": [], "photos": []}
     say(f"READY. Project folder: {p.root}")

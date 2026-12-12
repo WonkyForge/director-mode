@@ -77,7 +77,7 @@ def run(cmd, timeout=None, env=None, cwd=None):
         return 1, str(e)
 
 
-def download(url, dest, what, sha=None):
+def download(url, dest, what, sha=None, quiet=False):
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": "director-mode-setup"})
@@ -89,7 +89,7 @@ def download(url, dest, what, sha=None):
             if not chunk:
                 break
             f.write(chunk); h.update(chunk); got += len(chunk)
-            if total:
+            if total and not quiet:
                 pct = got * 100 // total // 10 * 10
                 if pct != shown and pct % 20 == 0:
                     say(f"    {what}: {pct}%"); shown = pct
@@ -391,6 +391,70 @@ def fix_music():
     (d / "About these songs.txt").write_text("\n".join(lines) + "\n")
 
 
+import starter  # noqa: E402  (the starter pack: town list, free clips and photos, the sample video)
+SAMPLE_MADE = TOOLS / "sample-made.txt"  # once made, the sample isn't made again (people may delete it)
+
+
+def check_places():
+    if starter.PLACES.exists() and starter.PLACES.stat().st_size > 1_000_000:
+        return True, "ready"
+    return False, "missing (maps still work, but each place is looked up online)"
+
+
+def fix_places():
+    say("    Downloading the town list from GeoNames (about 6 MB)...")
+    with tempfile.TemporaryDirectory() as tmp:
+        z = pathlib.Path(tmp) / "cities5000.zip"
+        download(starter.PLACES_URL, z, "Town list")
+        n = starter.build_places(z)
+    say(f"    {n:,} towns and cities")
+
+
+def sample_project():
+    import importlib, settings
+    importlib.reload(settings)
+    import paths
+    importlib.reload(paths)
+    hit = [p for p in paths.all_projects() if p.name == paths.clean_name(starter.SAMPLE_TITLE)]
+    return paths, (hit[0] if hit else None)
+
+
+def check_sample():
+    if not (ROOT / "settings.json").exists():
+        return False, "missing"
+    if SAMPLE_MADE.exists():
+        return True, "made"
+    _, p = sample_project()
+    if p and (p.root / "Videos" / "video1.json").exists() and all((p.media / f).exists() for f, *_ in starter.PACK):
+        return True, f"{starter.SAMPLE_TITLE} ({where(p.root)})"
+    return False, "missing"
+
+
+def fix_sample():
+    """Downloads the free clips and photos from Pexels, makes them into the sample project, and writes its video."""
+    paths, _ = sample_project()
+    first = not paths.LAST.exists()  # a brand new person: open the sample in the editor
+    say(f"    Downloading {len(starter.PACK)} free clips and photos from Pexels (about 33 MB)...")
+    with tempfile.TemporaryDirectory() as tmp:
+        for n, (f, _pid, url, sha) in enumerate(starter.PACK, 1):
+            download(url, pathlib.Path(tmp) / f, f, sha=sha, quiet=True)
+            if n % 4 == 0:
+                say(f"    {n} of {len(starter.PACK)}")
+        say("    Making the sample video (a minute or two)...")
+        code, out = run([sys.executable, str(ROOT / "edits" / "start.py"), tmp, "--project", starter.SAMPLE_TITLE, "--keep-open"],
+                        timeout=1800, cwd=str(ROOT))
+        if code:
+            raise RuntimeError("Couldn't make the sample project:\n" + out[-500:])
+    _, p = sample_project()
+    if not p:
+        raise RuntimeError("The sample project didn't appear.")
+    starter.write_sample(p.root)
+    if first:
+        paths.set_current(p)
+    TOOLS.mkdir(exist_ok=True)
+    SAMPLE_MADE.write_text(f"{time.strftime('%Y-%m-%d')} {p.root}\n")
+
+
 def retire_old_name():
     """The editor used to be called "AI Video Editor". Move that app and skill to the Trash if they belong to this folder."""
     trash = pathlib.Path.home() / ".Trash"
@@ -559,6 +623,9 @@ def steps(a):
     ]
     if not a.skip_music:
         s.append(("music", "Free starter songs", check_music, fix_music))
+    s.append(("places", "Town list for maps (GeoNames)", check_places, fix_places))
+    if not a.skip_sample:
+        s.append(("sample", "Free clips, photos and a sample video", check_sample, fix_sample))
     if not a.skip_listen:
         s.append(("listen", "Song listener (lets Claude hear each song's feel)", check_listen, fix_listen))
     if not a.skip_claude:
@@ -575,6 +642,7 @@ def main():
     p.add_argument("what", nargs="?", default="setup", choices=["setup", "check", "update"])
     p.add_argument("--apps-folder", help="where the Mac app goes (normally Applications)")
     p.add_argument("--skip-music", action="store_true", help="don't download the free starter songs")
+    p.add_argument("--skip-sample", action="store_true", help="don't download the free clips and photos or make the sample video")
     p.add_argument("--skip-claude", action="store_true")
     p.add_argument("--skip-listen", action="store_true", help="don't add the song listener (about 2 GB)")
     p.add_argument("--skip-skill", action="store_true")
@@ -624,7 +692,7 @@ def main():
     TOOLS.mkdir(exist_ok=True)
     STATUS.write_text(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M"), "items": results}, indent=2) + "\n")
     say()
-    OPTIONAL = {"listen"}  # nice to have: the editor works without it (Claude picks songs by name and folder)
+    OPTIONAL = {"listen", "places", "sample"}  # nice to have: the editor works without it (Claude picks songs by name and folder)
     for k in OPTIONAL:
         if k in results and not results[k]["ok"]:
             say(f"NOTE: {results[k]['label']}: {results[k]['note']}. Everything else works without it.")

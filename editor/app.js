@@ -760,7 +760,7 @@ const LINKS = {
     ['Uppbeat', 'https://uppbeat.io/', 'Polished songs. Free account, a few downloads a month.'],
     ['Free Music Archive', 'https://freemusicarchive.org/genre/Instrumental/', 'Real bands and players. Check each song\'s license.'],
     ['Musopen', 'https://musopen.org/music/', 'Real orchestras and pianists playing classical music.']]],
-  sounds: ['Find more free sounds', 'Download a sound you like. (The Sound row for them comes in a later 2.0 step.)', [
+  sounds: ['Find more free sounds', 'Download a sound you like and drag it into Music; it goes on a music row. (The Sounds row holds the sounds that come with the app.)', [
     ['Pixabay sound effects', 'https://pixabay.com/sound-effects/', 'Huge free library. Some favorites:', [
       ['Whoosh', 'https://pixabay.com/sound-effects/film-special-effects-woosh-230554/'], ['Funny swish', 'https://pixabay.com/sound-effects/film-special-effects-funny-swish-101878/'],
       ['Boom', 'https://pixabay.com/sound-effects/film-special-effects-boom-impact-645942/'], ['Laugh track', 'https://pixabay.com/sound-effects/people-90s-sitcom-laugh-track-353985/'],
@@ -3251,7 +3251,18 @@ async function showSpace() {
   const can = r.leftovers > 100e6;
   $('#pFoot').innerHTML = `<span class="space">Your projects use ${fmtSize(r.total)} · ${fmtSize(r.free_on_mac)} free on this Mac</span>` +
     `<button data-free ${can ? '' : 'disabled'} title="Clears leftover pieces from making finished videos. Your photos, videos, edits and finished videos aren't touched.">` +
-    (can ? `Free up space (${fmtSize(r.leftovers)})` : 'Nothing to free up right now') + '</button>';
+    (can ? `Free up space (${fmtSize(r.leftovers)})` : 'Nothing to free up right now') + '</button><button data-credits>Credits</button>';
+}
+// Who made the free songs, sounds, clips, photos and maps (editor/credits.html), in a small window
+async function showCredits() {
+  let d = $('#creditsBox');
+  if (!d) {
+    d = document.createElement('dialog'); d.id = 'creditsBox'; document.body.appendChild(d);
+    d.onclick = e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); };
+  }
+  const html = await fetch('/credits.html').then(r => r.text()).catch(() => '<p>The credits could not be loaded.</p>');
+  d.innerHTML = '<button class="x" data-close title="Close">✕</button>' + html;
+  d.showModal();
 }
 async function freeSpace(b) {
   const r = await fetch('/api/space').then(r => r.json());
@@ -3299,6 +3310,7 @@ $('#pGrid').onclick = async e => {
 $('#pFoot').onclick = async e => {
   const b = e.target.closest('button'), p = pOpen;
   if (b && 'free' in b.dataset) return freeSpace(b);
+  if (b && 'credits' in b.dataset) return showCredits();
   if (!b || !p) return;
   if ('reopen' in b.dataset) {
     if (confirm(`Open "${p.title}"? It takes about 10 minutes to get ready.`)) switchTo(p.folder, '');

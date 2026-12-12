@@ -8,6 +8,8 @@ A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
 - **The song listener** (lets Claude "hear" each song: its feel, instruments, speed, and where it builds and ends), from free open-source parts plus a free AI model, about 2 GB inside `.tools`. It's optional: if it won't install (very old Macs), setup still finishes and says so, and Claude picks songs by name instead. `--skip-listen` leaves it out.
 - **Claude Code** (powers the Ask Claude button inside the editor), from Anthropic's official installer.
 - **12 free starter songs** (Upbeat, Calm, Heartfelt), public domain from the Internet Archive, so a first video has music. They go in the music folder under Free Starter Songs (about 45 MB). `--skip-music` leaves them out.
+- **The town list for maps** (every town with 5,000+ people, from GeoNames, about 6 MB), so maps find places without going online. Optional: without it, each place is looked up online once.
+- **A sample video, "Our year (sample)"**, in My Video Projects: 6 free clips and 6 free photos downloaded from Pexels (about 33 MB) and a 30-second video made from them that shows a bit of everything (a title, a map, a circle, snow, sounds). It's made only once; if they delete it, it stays gone. `--skip-sample` leaves it out.
 - **settings.json** and the **My Video Projects** folder (in Movies), where their projects will live.
 - A short **skill** in ~/.claude/skills/director-mode, so Claude in the Code tab knows the editor exists and where it is, in any session later. (Regular Claude chats outside the Code tab don't read it, so don't promise that.)
 - The **Director Mode app** in Applications (its own window and Dock icon).
@@ -26,6 +28,7 @@ A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
    - Put the photos and videos for a video in one folder.
    - Tell Claude about the video (here in the Claude app's Code tab works best, or with the Talk to Claude button in the editor). Claude asks a few questions, brings the folder in, and makes the first draft.
    - Watch it in the editor and coach Claude. Click spots on the timeline while talking so Claude knows where you mean. Small fixes by hand are fine too.
+   - To see what it can do first, open **Our year (sample)** in My Projects and press play. They can change anything in it.
    - Music: 12 free starter songs came with setup, and you'll pick one that fits. They can add their own songs any time with the editor's "Add your own videos, photos or music" button.
 
 ## Updating

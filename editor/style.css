@@ -678,3 +678,11 @@ body.steps #chatBox{left:auto;right:6px;transform:none;top:6px;bottom:6px;width:
 .blk.sfx .hit{position:absolute;top:0;bottom:0;width:2px;background:var(--sfx);opacity:.9;pointer-events:none}
 .fxt[data-fx^="sound:"] .fpv{background-image:none!important;background:linear-gradient(180deg,#3a2f1a,#241d12)}
 .fxt[data-fx^="sound:"] .fpv span{font-size:26px}
+#creditsBox{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:22px 30px 26px;max-width:620px;max-height:80vh;overflow:auto;font-size:14px;line-height:1.5}
+#creditsBox::backdrop{background:rgba(0,0,0,.6)}
+#creditsBox h2{margin:0 0 6px;font-size:20px}
+#creditsBox h3{margin:16px 0 4px;font-size:14px}
+#creditsBox p,#creditsBox ul{margin:0;color:var(--muted)}
+#creditsBox ul{padding-left:18px}
+#creditsBox a{color:var(--text)}
+#creditsBox .x{position:sticky;top:0;float:right;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer}

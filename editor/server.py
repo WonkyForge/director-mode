@@ -201,7 +201,7 @@ class H(BaseHTTPRequestHandler):
         try:
             if p in ("/", "/index.html"):
                 return self.send_file(EDITOR / "index.html")
-            if p in ("/app.js", "/style.css", "/favicon.svg", "/titles.js", "/engine.js", "/cover-blank.svg"):
+            if p in ("/app.js", "/style.css", "/favicon.svg", "/titles.js", "/engine.js", "/cover-blank.svg", "/credits.html"):
                 return self.send_file(EDITOR / p[1:])
             if p.startswith("/sounds/") and "/" not in p[8:] and (p.endswith(".mp3") or p.endswith(".json")):  # the free sounds that come with the app
                 return self.send_file(EDITOR / "sounds" / p[8:])
