@@ -1,8 +1,25 @@
 {
   "version": "0.0.1",
   "configurations": [
-    {"name": "director-mode", "runtimeExecutable": "python3", "runtimeArgs": ["editor/server.py"], "port": 4849},
-    {"name": "director-mode-test", "runtimeExecutable": "python3", "runtimeArgs": ["editor/server.py"], "port": 4860,
-     "env": {"AVE_PORT": "4860", "AVE_PROJECTS_FOLDER": "/Users/markmichal/Movies/Director Mode Tests"}}
+    {
+      "name": "director-mode",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "editor/server.py"
+      ],
+      "port": 4849
+    },
+    {
+      "name": "director-mode-test",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "editor/server.py"
+      ],
+      "port": 4860,
+      "env": {
+        "AVE_PORT": "4860",
+        "AVE_PROJECTS_FOLDER": "~/Movies/Director Mode Tests"
+      }
+    }
   ]
 }
