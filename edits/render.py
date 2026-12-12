@@ -386,7 +386,7 @@ def segment(items, i):
         fc.append(f"[0:v]fps={FPS},{canvas(bw, bh, W, H, look_of(it), 40)}[v0]")
         has_audio = True
     else:
-        cmd += ["-i", str(picture(it["src"], d, it["motion"], it.get("live"), look_of(it)))]
+        cmd += ["-i", str(picture(it["src"], d, it.get("motion") or {"start": FULL, "end": FULL}, it.get("live"), look_of(it)))]
         fc.append(f"[0:v]fps={FPS},setsar=1[v0]")
         has_audio = False
     if has_audio and not has_sound(base):  # many stock clips have no sound track at all

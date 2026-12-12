@@ -1,6 +1,22 @@
 {
-  "version": "1.1",
+  "version": "2.0",
   "changes": [
+    {
+      "version": "2.0",
+      "date": "2026-12-12",
+      "new": [
+        "A whole new look: a tall shelf with Videos, Photos, Music and Effects, a thin Ask Claude bar under the picture, and calmer colors.",
+        "Words, marks and shapes that move: big words, quotes, lists, arrows, circles, highlighters, number badges, countdowns and more. Drag them onto the picture where you want them.",
+        "Captions that follow the voice, word by word, in 7 styles, and 9 kinds of name bars.",
+        "Looks over the picture: snow, film grain, light leaks, a soft dark edge and confetti.",
+        "A Sounds row with 18 free sound effects (whooshes, pops, clicks, pencils).",
+        "Maps: a line from one place to another, a plane on a flight map, or a pin drop. Just type the place names.",
+        "Movements on whole photos and clips (pop, slide, shake and more), Punch in on a face, and Freeze frame.",
+        "More transitions: wipes and soft wipes in any direction, a whip, and a dip to any color.",
+        "A sample video, Our year, to show what it can do, plus free starter clips and photos. Credits are in My Projects.",
+        "The preview and the finished video now match, checked by a new test."
+      ]
+    },
     {
       "version": "1.1",
       "date": "2026-12-10",
@@ -14,7 +30,9 @@
     {
       "version": "1.0",
       "date": "2026-12-04",
-      "new": ["The first version shared on GitHub."]
+      "new": [
+        "The first version shared on GitHub."
+      ]
     }
   ]
 }
