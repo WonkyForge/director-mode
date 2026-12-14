@@ -3565,22 +3565,38 @@ let TOUR = [
   ['#makeBtn', 'Make the video', 'When you like it, click here and pick a size. It lands in your Downloads folder.'],
   ['#tourBtn', 'That\'s it', 'Click ? any time to see this again.'],
 ];
-// simple mode's own tour (2.2): its parts, fewer steps
+// simple mode's own tour (2.2): its parts, then a click on Full editor and a look around there, then back to Simple.
+// A step can say which screen it needs (mode) or wait for a click on the lit-up part (click).
 const TOUR_FULL = TOUR, TOUR_SIMPLE = [
-  ['#modeSw', 'Simple or full', 'You\'re in Simple: just the basics. Click Full editor any time to see every tool, and Simple to come back.'],
-  ['#rail', 'Your things', 'Videos, photos, music, words and effects. Click one and its panel slides out. Drag anything onto the shots at the bottom to add it.'],
-  ['#viewer', 'The preview', 'Watch your edit here. Press the space bar to play and pause. Double-click words on the picture to change them right there.'],
-  ['#timelineWrap', 'Your shots', 'Your video, left to right. Click a shot to change it, drag to reorder. Show the full timeline brings every row.'],
-  ['#dock', 'Ask Claude', 'You\'re the director. Tell Claude what you want, by typing here or by holding the Option key and talking.'],
-  ['#makeBtn', 'Make the video', 'When you like it, click here and pick a size. It lands in your Downloads folder.'],
-  ['#tourBtn', 'That\'s it', 'Click ? any time to see this again.'],
+  ['#modeSw', 'Simple or full', 'You\'re in Simple: just the basics. Full editor shows every tool, and Simple brings you back.', {mode: 'simple'}],
+  ['#rail', 'Your things', 'Videos, photos, music, words and effects. Click one and its panel slides out. Drag anything onto the shots at the bottom to add it.', {mode: 'simple'}],
+  ['#viewer', 'The preview', 'Watch your edit here. Press the space bar to play and pause. Double-click words on the picture to change them right there.', {mode: 'simple'}],
+  ['#timelineWrap', 'Your shots', 'Your video, left to right. Click a shot to change it, drag to reorder. Show the full timeline brings every row.', {mode: 'simple'}],
+  ['#dock', 'Ask Claude', 'You\'re the director. Tell Claude what you want, by typing here or by holding the Option key and talking.', {mode: 'simple'}],
+  ['#makeBtn', 'Make the video', 'When you like it, click here and pick a size. It lands in your Downloads folder.', {mode: 'simple'}],
+  ['#modeSw [data-mode="full"]', 'Now the full editor', 'Click Full editor to see every tool. Nothing in your video changes.', {mode: 'simple', click: true}],
+  ['#library', 'The shelf', 'Everything from the icon strip, all in one place: Videos, Photos, Music and Effects. The i button tells you more about each tab.', {mode: 'full'}],
+  ['#timelineWrap', 'The full timeline', 'Every row: words, pictures on top, the shots, clip sound, sound effects and music. Drag things to move them and drag their ends to trim.', {mode: 'full'}],
+  ['#rowMain', 'Fine-tune a clip', 'Double-click a clip to pick the exact part you want, or to zoom in and slowly move the picture.', {mode: 'full'}],
+  ['#tbEdit', 'Editing tools', 'Undo, history, split and delete. Shortcuts: ⌘Z undoes, B splits at the red line, Delete removes.', {mode: 'full'}],
+  ['#beatBtn', 'Beat and shape', '♪ shows the music\'s beat and can make what you drag snap to it. The shape button beside it makes a Tall (phone) or Square copy.', {mode: 'full'}],
+  ['#inspector', 'Settings', 'Click anything on the timeline and its settings show here. With nothing picked, this shows your video\'s brief and music.', {mode: 'full'}],
+  ['#modeSw [data-mode="simple"]', 'Back to Simple', 'That\'s the full editor. Done takes you back to Simple. Switch any time up here, and click ? to see this tour again.', {mode: 'full', back: true}],
 ];
-let tourAt = -1;
-function startTour() { TOUR = isSimple() ? TOUR_SIMPLE : TOUR_FULL; closeShelf(); $('#projModal').hidden = true; tourAt = 0; $('#tour').hidden = false; showTourStep(); }
-function endTour() { $('#tour').hidden = true; tourAt = -1; try { localStorage.setItem('tourDone', '1'); } catch (e) {} }
+let tourAt = -1, tourMoved = false;
+function startTour() { TOUR = isSimple() ? TOUR_SIMPLE : TOUR_FULL; tourMoved = false; closeShelf(); $('#projModal').hidden = true; tourAt = 0; $('#tour').hidden = false; showTourStep(); }
+function endTour() {
+  $('#tour').hidden = true; $('#tour').classList.remove('waitClick'); tourAt = -1;
+  if (tourMoved && !isSimple()) setSimple(true);   // the tour took them to the full editor: bring them back
+  tourMoved = false;
+  try { localStorage.setItem('tourDone', '1'); } catch (e) {}
+}
 function showTourStep() {
-  const [q, title, text] = TOUR[tourAt], el = $(q);
-  if (!el) return tourAt < TOUR.length - 1 ? (tourAt++, showTourStep()) : endTour();
+  const [q, title, text, o = {}] = TOUR[tourAt];
+  if (o.mode && (o.mode === 'simple') !== isSimple()) { tourMoved = true; setSimple(o.mode === 'simple', false); return requestAnimationFrame(() => requestAnimationFrame(showTourStep)); }
+  const el = $(q);
+  if (!el || !el.getClientRects().length) return tourAt < TOUR.length - 1 ? (tourAt++, showTourStep()) : endTour();
+  $('#tour').classList.toggle('waitClick', !!o.click);   // the lit-up button can be clicked (Next works too)
   const r = el.getBoundingClientRect(), pad = 6, hole = $('#tourHole'), bub = $('#tourBubble');
   Object.assign(hole.style, {left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px'});
   $('#tourT').textContent = title; $('#tourP').textContent = text;
@@ -3593,6 +3609,11 @@ function showTourStep() {
   if (top < 10) { top = clamp(r.top + r.height / 2 - bh / 2, 10, innerHeight - bh - 10); left = r.right + 14 > innerWidth - bw - 10 ? r.left - bw - 14 : r.right + 14; }  // big areas: beside it
   bub.style.left = clamp(left, 10, innerWidth - bw - 10) + 'px'; bub.style.top = top + 'px';
 }
+// a click on the lit-up button in a "click" step: the switch does its job, then the tour goes on
+document.addEventListener('click', e => {
+  if (tourAt < 0) return; const s = TOUR[tourAt], o = s && s[3] || {};
+  if (o.click && e.target.closest(s[0])) { tourMoved = true; tourAt++; requestAnimationFrame(() => requestAnimationFrame(showTourStep)); }
+});
 $('#tourNext').onclick = () => { if (tourAt >= TOUR.length - 1) return endTour(); tourAt++; showTourStep(); };
 $('#tourBack').onclick = () => { if (tourAt > 0) { tourAt--; showTourStep(); } };
 $('#tourSkip').onclick = endTour;

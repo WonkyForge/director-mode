@@ -793,3 +793,6 @@ body.simple:not(.insProj) #viewerWrap{padding-right:384px}
   #phGrab:hover i{background:#8a909c}
 }
 @media (min-width: 701px) { #phGrab{display:none !important} }
+/* a tour step that asks for a click: the page under the dimming can be clicked, the bubble still works */
+#tour.waitClick{pointer-events:none}
+#tour.waitClick #tourBubble{pointer-events:auto}
