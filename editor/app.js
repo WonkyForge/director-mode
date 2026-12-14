@@ -770,12 +770,19 @@ const LINKS = {
     ['Mixkit', 'https://mixkit.co/free-sound-effects/', 'Free, clean sound effects.'],
     ['ZapSplat', 'https://www.zapsplat.com/', 'Free with an account.']]],
 };
+// "Find more free" is a small button beside + Add (2.2); its list of sites drops down under it and closes on a click anywhere else
 let moreOpen = '';
 function moreLinks(kind) {
   const L = LINKS[kind]; if (!L) return '';
-  return `<details class="moreLinks"${moreOpen === kind ? ' open' : ''} data-more="${kind}"><summary>${L[0]}</summary><small>${L[1]}</small>${L[2].map(([n, u, t, sub]) => `<div class="ml"><a href="${u}" target="_blank" rel="noopener"><span>${n} ↗</span><small>${t}</small></a>${sub ? `<span class="favs">${sub.map(([a, b]) => `<a href="${b}" target="_blank" rel="noopener">${a}</a>`).join('')}</span>` : ''}</div>`).join('')}</details>`;
+  return `<details class="moreLinks"${moreOpen === kind ? ' open' : ''} data-more="${kind}"><summary title="${esc(L[0])}">Find more free ▾</summary><div class="mlBox"><small>${L[1]}</small>${L[2].map(([n, u, t, sub]) => `<div class="ml"><a href="${u}" target="_blank" rel="noopener"><span>${n} ↗</span><small>${t}</small></a>${sub ? `<span class="favs">${sub.map(([a, b]) => `<a href="${b}" target="_blank" rel="noopener">${a}</a>`).join('')}</span>` : ''}</div>`).join('')}</div></details>`;
 }
-$('#libGrid').addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.moreLinks')) moreOpen = d.open ? d.dataset.more : (moreOpen === d.dataset.more ? '' : moreOpen); }, true);
+function renderMore() {
+  const kind = libTab === 'effects' ? (fxTab === 'sounds' ? 'sounds' : '') : libTab;
+  const slot = $('#moreSlot'), html = moreLinks(kind);
+  if (slot.dataset.kind !== kind) { slot.innerHTML = html; slot.dataset.kind = kind; }
+}
+$('#moreSlot').addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.moreLinks')) moreOpen = d.open ? d.dataset.more : (moreOpen === d.dataset.more ? '' : moreOpen); }, true);
+document.addEventListener('pointerdown', e => { const d = $('#moreSlot details[open]'); if (d && !e.target.closest('#moreSlot')) { d.open = false; moreOpen = ''; } }, true);
 const libAudio = new Audio(); let libPlaying = null;
 libAudio.onended = () => { libPlaying = null; renderLibrary(); };
 function usedSongs() { return new Set(MC() ? MC().map(c => c.song) : songSpans().map(s => s.name)); }
@@ -783,7 +790,7 @@ function renderMusicLib(q) {
   const used = usedSongs(), grid = $('#libGrid');
   const feel = SONGS.feel || {};  // a few words per song from the song listener
   const list = SONGS.library.filter(n => !q || n.toLowerCase().includes(q) || (feel[n] || '').toLowerCase().includes(q));
-  grid.innerHTML = moreLinks('music') + (list.map(n => {
+  grid.innerHTML = (list.map(n => {
     const folder = n.includes('/') ? n.split('/').slice(0, -1).join(' / ') : 'Music for Videos';
     return `<div class="song${libPlaying === n ? ' playing' : ''}${used.has(n) ? ' inuse' : ''}" draggable="true" data-songname="${esc(n)}" title="${esc(n)}">
       <button class="mini" data-listen>${libPlaying === n ? '❚❚' : '▶'}</button>
@@ -813,15 +820,15 @@ function useSong(name) {
 function renderLibrary() {
   const q = $('#search').value.trim().toLowerCase();
   $('#library').classList.toggle('fx', libTab === 'effects');
-  $('#addBtn').textContent = libTab === 'music' ? '+ Add songs' : '+ Add photos and videos';
+  $('#addBtn').textContent = '+ Add ' + ({videos: 'videos', photos: 'photos', music: 'music'}[libTab] || 'photos and videos');
   $('#libGrid').classList.toggle('music', libTab === 'music');
-  renderInfo();
+  renderInfo(); renderMore();
   if (libTab === 'effects') return renderEffects();
   if (libTab === 'music') return renderMusicLib(q);
   const list = (libTab === 'videos' ? LIB.videos : LIB.photos)
     .filter(x => !q || (x.name + ' ' + (x.when || '') + ' ' + (x.words || '')).toLowerCase().includes(q));
   const grid = $('#libGrid');
-  grid.innerHTML = moreLinks(libTab) + list.map(x => `<div class="lib${x.ok === false ? ' bad' : ''}" draggable="true" data-name="${esc(x.name)}" title="${esc(x.name + '  ' + (x.when || '') + (x.words ? '\n“' + x.words + '…”' : '') + (isPhoto(x.name) ? '\nDouble-click to add after the selected clip' : '\nDouble-click to watch the whole video'))}">
+  grid.innerHTML = list.map(x => `<div class="lib${x.ok === false ? ' bad' : ''}" draggable="true" data-name="${esc(x.name)}" title="${esc(x.name + '  ' + (x.when || '') + (x.words ? '\n“' + x.words + '…”' : '') + (isPhoto(x.name) ? '\nDouble-click to add after the selected clip' : '\nDouble-click to watch the whole video'))}">
       <img loading="lazy" src="${thumbURL(x.name)}" alt="">${LIVE[x.name] ? '<span class="livetag">LIVE</span>' : ''}<div class="cap"><span>${esc(x.when || x.name)}</span><span>${x.dur ? fmtShort(x.dur) : ''}</span></div></div>`).join('');
   markUsed();
 }
@@ -884,7 +891,7 @@ function renderEffects() {
     tileHTML('trick:freeze', 'Freeze frame', '<span>❄</span>', 'On a clip') +
     `<div class="fxSoon">Polaroid and photo drops come in a later 2.0 step.</div>`;
   else if (k.id === 'trans') h = TRANS_KINDS.map(k => { const v = Object.values(k.v)[0]; return tileHTML('trans:' + v, k.label, `<span>${esc((TRANS_TAG[v] || '|').replace(/^[←→↑↓◐] /, ''))}</span>`); }).join('');
-  else if (k.id === 'sounds') { let last = ''; SOUNDS.forEach(x => { if (x.group !== last) { h += `<div class="fxHead">${esc(x.group)}</div>`; last = x.group; } h += tileHTML('sound:' + x.file, x.label, '<span>🔊</span>', x.dur.toFixed(1) + ' s'); }); h += moreLinks('sounds'); }
+  else if (k.id === 'sounds') { let last = ''; SOUNDS.forEach(x => { if (x.group !== last) { h += `<div class="fxHead">${esc(x.group)}</div>`; last = x.group; } h += tileHTML('sound:' + x.file, x.label, '<span>🔊</span>', x.dur.toFixed(1) + ' s'); }); }
   else h = `<div class="fxSoon"><b>${esc(k.name)}</b> come in a later 2.0 step. ${esc(k.hint)}</div>`;
   g.innerHTML = h;
   // the new kinds show a real little picture of themselves (drawn by the engine, a moment in)
@@ -1529,7 +1536,7 @@ function wordsAt(x, y) {
 }
 $('#stage').addEventListener('pointermove', e => { if (!dragging) $('#stage').classList.toggle('wordsDrag', !!wordsAt(e.clientX, e.clientY)); });
 $('#stage').addEventListener('pointerdown', e => {
-  if (SAMPLE || e.button || (P && pointing())) return;
+  if (SAMPLE || e.button || (P && pointing()) || e.target.closest('#stageEdit')) return;
   const p = pieceById(wordsAt(e.clientX, e.clientY)); if (!p) return;
   e.preventDefault(); e.stopPropagation();
   if (playing) togglePlay(false);
@@ -1554,6 +1561,74 @@ $('#stage').addEventListener('pointerdown', e => {
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 }, true);
+
+/* ---------- 2.2: double-click words on the preview to type right there ----------
+   A box opens on the words with them picked. Enter keeps (lists: Cmd+Enter, since Enter adds a line), Esc cancels,
+   clicking away keeps. Not for captions that follow the voice: their words and timings come from the transcript. */
+function textFields(p) {
+  if (isFx(p)) {
+    const k = FXK(p.what); if (k.group === 'captions') return [];
+    return (k.fields || []).filter(f => f.t === 'text' || f.t === 'lines')
+      .map(f => ({k: f.k, lines: f.t === 'lines', val: String((p.set || {})[f.k] ?? (k.set || {})[f.k] ?? '')}));
+  }
+  if (!isWords(p)) return [];
+  const tx = txOf(p), n = isAnim(tx) ? TITLE_STYLES[tx.type].fields.length : tx.type === 'title' ? 3 : 2;
+  return ['a', 'b', 'c'].slice(0, n).map(k => ({k, lines: false, val: String(tx[k] || '')}));
+}
+function editOnStage(pid, x, y) {
+  const p = pieceById(pid); if (!p || $('#stageEdit') || claudeBusy) return;
+  const fields = textFields(p); if (!fields.length) return;
+  const root = [...layerText.querySelectorAll('[data-pid]')].find(el => el.dataset.pid === pid); if (!root) return;
+  if (playing) togglePlay(false);
+  const norm = v => String(v).toLowerCase().replace(/\s+/g, ' ').trim();
+  const hasText = n => [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim());
+  // the words nearest the pointer, then grown to the biggest part that still belongs to one line of words
+  let node = null, best = 1e9;
+  root.querySelectorAll('*').forEach(n => {
+    if (!hasText(n)) return; const r = n.getBoundingClientRect(); if (!r.width) return;
+    const d = Math.max(r.left - x, 0, x - r.right) + Math.max(r.top - y, 0, y - r.bottom); if (d < best) { best = d; node = n; }
+  });
+  if (!node) return;
+  const fits = t => fields.some(f => f.val && norm(f.val).includes(t));
+  while (node.parentElement && node.parentElement !== root && norm(node.parentElement.textContent) && fits(norm(node.parentElement.textContent))) node = node.parentElement;
+  const nt = norm(node.textContent);
+  const f = fields.find(f => f.val && norm(f.val) === nt) || fields.find(f => f.val && norm(f.val).includes(nt)) || fields.find(f => f.val && nt.includes(norm(f.val))) || fields.find(f => f.val) || fields[0];
+  // where the box goes: on those words (a list: on all of its lines)
+  let r = node.getBoundingClientRect();
+  if (f.lines) { let L = 1e9, T = 1e9, R = -1e9, B = -1e9; root.querySelectorAll('*').forEach(n => { if (!hasText(n)) return; const q = n.getBoundingClientRect(); if (!q.width) return; L = Math.min(L, q.left); T = Math.min(T, q.top); R = Math.max(R, q.right); B = Math.max(B, q.bottom); }); if (R > L) r = {left: L, top: T, width: R - L, height: B - T}; }
+  const st = $('#stage'), sr = st.getBoundingClientRect(), cs = getComputedStyle(node);
+  const scale = node.offsetWidth ? node.getBoundingClientRect().width / node.offsetWidth : st.clientWidth / applyShape();
+  const fs = Math.max(12, Math.min(parseFloat(cs.fontSize) * scale, sr.height * 0.22));
+  const ta = document.createElement('textarea');
+  ta.id = 'stageEdit'; ta.value = f.val; ta.spellcheck = false;
+  const w = Math.min(sr.width - 8, Math.max(r.width + 40, sr.width * 0.3)), h = Math.min(sr.height - 8, Math.max(r.height + 12, fs * 1.5 * (f.lines ? f.val.split('\n').length : 1) + 12));
+  Object.assign(ta.style, {left: clamp(r.left - sr.left + r.width / 2 - w / 2, 4, sr.width - w - 4) + 'px', top: clamp(r.top - sr.top + r.height / 2 - h / 2, 4, sr.height - h - 4) + 'px', width: w + 'px', height: h + 'px',
+    fontSize: fs + 'px', fontFamily: cs.fontFamily, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, color: cs.color, textAlign: f.lines ? 'left' : 'center'});
+  const hide = document.createElement('style'); hide.id = 'stageEditHide';
+  hide.textContent = `#layerText [data-pid="${CSS.escape(pid)}"]{visibility:hidden}`;
+  document.head.appendChild(hide); st.appendChild(ta);
+  ta.focus(); ta.select();
+  sel = {type: isWords(p) ? 'text' : 'over', pid: p.id, id: p.at}; renderTimeline(); renderInspector();
+  let closed = false;
+  const done = keep => {
+    if (closed) return; closed = true;   // removing the box fires blur, so only finish once
+    const v = f.lines ? ta.value.replace(/\s+$/, '') : ta.value.replace(/\s*\n+\s*/g, ' ').trim();
+    ta.remove(); hide.remove();
+    if (keep && v.trim() && v !== f.val) { commit(() => { p.set = p.set || {}; p.set[f.k] = v; }); status('Words changed. Undo puts them back.'); }
+    else renderFrame();
+  };
+  ta.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); done(false); }
+    else if (e.key === 'Enter' && (!f.lines || e.metaKey || e.ctrlKey)) { e.preventDefault(); done(true); }
+  });
+  ta.addEventListener('blur', () => done(true));
+}
+$('#stage').addEventListener('dblclick', e => {
+  if (SAMPLE || (P && pointing()) || e.target.closest('#stageEdit')) return;
+  const pid = wordsAt(e.clientX, e.clientY); if (!pid) return;
+  e.preventDefault(); e.stopPropagation(); editOnStage(pid, e.clientX, e.clientY);
+});
 
 /* ---------- preview player ---------- */
 const stage = $('#stage'), layerMain = $('#layerMain'), layerOver = $('#layerOver'), layerText = $('#layerText');

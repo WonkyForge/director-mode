@@ -686,3 +686,17 @@ body.steps #chatBox{left:auto;right:6px;transform:none;top:6px;bottom:6px;width:
 #creditsBox ul{padding-left:18px}
 #creditsBox a{color:var(--text)}
 #creditsBox .x{position:sticky;top:0;float:right;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer}
+
+/* ---------- 2.2: "Find more free" sits beside + Add, and its list drops down under it ---------- */
+#fxTop{position:relative;gap:6px}
+#moreSlot:empty{display:none}
+#moreSlot .moreLinks{display:block;margin:0;padding:0;background:none;border:0}
+#moreSlot .moreLinks summary{font-size:11.5px;font-weight:500;padding:4px 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);white-space:nowrap}
+#moreSlot .moreLinks summary:hover{border-color:#556}
+#moreSlot .moreLinks summary::before{display:none}
+#moreSlot .moreLinks[open] summary{border-color:var(--accent);color:var(--accent)}
+#moreSlot .mlBox{position:absolute;left:8px;right:8px;top:calc(100% + 2px);z-index:30;max-height:60vh;overflow:auto;padding:8px 10px;border-radius:10px;background:#181a1f;border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#moreSlot .mlBox > small{display:block;color:var(--muted);font-size:11px;margin:0 0 4px}
+
+/* ---------- 2.2: typing words right on the picture ---------- */
+#stageEdit{position:absolute;z-index:60;margin:0;padding:4px 8px;box-sizing:border-box;background:rgba(0,0,0,.45);border:2px solid var(--accent);border-radius:6px;resize:none;outline:none;overflow:hidden;line-height:1.2;box-shadow:0 4px 18px rgba(0,0,0,.5)}
