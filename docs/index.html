@@ -12,14 +12,14 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;800&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Caveat:wght@600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
 
 <div class="wrap">
   <nav>
-    <a class="logo" href="#"><img src="favicon.svg" alt="">Director</a>
+    <a class="logo" href="#"><img src="img/logo.png" alt="">Director</a>
     <div class="links">
       <a href="#how">How it works</a>
       <a href="#see">See it</a>
@@ -33,6 +33,7 @@
       <span class="tag">Beautiful videos, made together</span>
       <h1 style="margin-top:18px">You direct.<br><span class="hl">AI edits.</span></h1>
       <p class="lead">Claude does 95% of the editing. You add the finishing touches, and every call stays yours.</p>
+      <p class="note">Free for Mac. Starts simple, with the full editor one click away.</p>
       <div class="ctas">
         <a class="btn dark" href="get/">Get it free</a>
         <a class="btn" href="#how">See how it works</a>
@@ -42,7 +43,7 @@
     <figure class="heroshot">
       <div class="hand top">you say it...</div>
       <div class="win"><div class="bar"><span></span><span></span><span></span></div>
-        <img src="img/editor.jpg" width="2200" height="1238" alt="The Director editor. In the chat on the right, someone asked Claude to start with the sunset and add a title. Claude did it: the video now opens on a sunset with the title Lake Week, and the changed pieces glow on the timeline below.">
+        <img src="img/editor.jpg" width="2200" height="1238" alt="Director in its Simple view: a short icon strip on the left, the video in the middle with the title A Look Back at Our Year, the Ask Claude bar under it, and one row of shots along the bottom.">
       </div>
       <div class="hand bottom">...and it's edited.</div>
     </figure>
@@ -55,19 +56,19 @@
     <p class="lead">No timeline skills needed. You know what you want to see. Director does the cutting.</p>
     <div class="steps" style="text-align:left">
       <div class="step">
-        <div class="num" style="background:var(--blue-pale);color:var(--blue)">1</div>
+        <div class="num tile c-videos">1</div>
         <h3>Drop in a folder</h3>
         <p>Put the photos and videos you want to use in a folder. Claude will use those to make the video.</p>
         <div class="hand">"It's all in Lake Trip"</div>
       </div>
       <div class="step">
-        <div class="num" style="background:var(--gold-pale);color:var(--gold-deep)">2</div>
+        <div class="num tile c-words">2</div>
         <h3>Tell Claude the story</h3>
         <p>Tell Claude what you want the video to be about, how you want it to feel, and any details you care about. It will make the first cut.</p>
         <div class="hand">"Fun, about 3 minutes"</div>
       </div>
       <div class="step">
-        <div class="num" style="background:#E6F4EA;color:#1B7A43">3</div>
+        <div class="num tile c-photos">3</div>
         <h3>Add your finishing touches</h3>
         <p>Make any tweaks you want by hand, or keep asking Claude for changes.</p>
         <div class="hand">"Cut this clip here"</div>
@@ -80,51 +81,42 @@
   <div class="wrap">
     <div class="center">
       <h2>See it in action</h2>
-      <p class="lead">Real screens from a real project. This is what making a video with Claude looks like.</p>
+      <p class="lead">Real screens from the sample project that comes with it. This is what making a video with Claude looks like.</p>
     </div>
-    <figure class="promo">
-      <video controls playsinline preload="none" poster="img/promo-poster.jpg" width="1600" height="900">
-        <source src="img/promo.mp4" type="video/mp4">
-      </video>
-      <figcaption>The 80-second tour. Sound on.</figcaption>
-    </figure>
     <div class="rows">
       <div class="row">
         <div class="pic"><div class="win"><div class="bar"><span></span><span></span><span></span></div>
-          <img src="img/talk.jpg" width="1400" height="668" loading="lazy" alt="The chat with Claude beside the video. You asked for the sunset first with a title on it; Claude says it's done and lists what changed."></div></div>
+          <img src="img/talk.jpg" width="1800" height="1125" loading="lazy" alt="A beach video with a Gulf Shores map pin and a number 1 badge on it. In the Ask Claude bar under the video, someone is typing: Add a pin for Gulf Shores and a number 1 badge."></div></div>
         <div class="txt">
           <span class="kicker you">Talk</span>
           <h3>Say what you want. Claude edits while you watch.</h3>
-          <p>Type it or just say it out loud. Claude makes the change in seconds, and the pieces it changed glow on the timeline so you can see exactly what's different.</p>
-          <div class="hand">"Start with the sunset and put the title on it."</div>
+          <p>Type it in the Ask Claude bar or just say it out loud. Claude makes the change in seconds. Click a spot on the timeline while you talk, and "this one" means exactly the one you clicked.</p>
+          <div class="hand">"Add a pin for Gulf Shores."</div>
         </div>
       </div>
       <div class="row flip">
         <div class="pic"><div class="win"><div class="bar"><span></span><span></span><span></span></div>
-          <img src="img/point.jpg" width="1400" height="746" loading="lazy" alt="A pin on the timeline and the same pin inside the message to Claude, marking the photo you clicked."></div></div>
+          <img src="img/effects.jpg" width="1800" height="1125" loading="lazy" alt="The Effects panel slid out from the icon strip, with groups like Movements, Marks, Shapes, Maps, Over all, Sounds, Transitions and Photo tricks. Behind it, a dog photo with a yellow circle drawn around its head."></div></div>
         <div class="txt">
-          <span class="kicker you">Point</span>
-          <h3>Click the timeline to show Claude where.</h3>
-          <p>While you talk, click a spot on the timeline. A pin drops into your words, so "this one" and "right here" mean exactly what you're pointing at.</p>
-          <div class="hand">"this one" means this one</div>
+          <span class="kicker you">Add</span>
+          <h3>Fun stuff, one click away.</h3>
+          <p>Each icon on the left slides out a panel: videos, photos, music, words and effects. Click any effect to see a sample, then drag it onto your video. Arrows, circles, map pins, snow, confetti and more.</p>
+          <div class="hand">circle the dog!</div>
         </div>
       </div>
       <div class="row">
         <div class="pic"><div class="win"><div class="bar"><span></span><span></span><span></span></div>
-          <img src="img/hand.jpg" width="1400" height="824" loading="lazy" alt="A clip selected in the editor, with controls for its sound, the music under it, fades, color and words on screen."></div></div>
+          <img src="img/hand.jpg" width="1800" height="1125" loading="lazy" alt="A Christmas photo with falling snow, picked on the timeline. A settings card on the right shows how long it stays, the music under it, fades and transitions, movements, color and words on screen."></div></div>
         <div class="txt">
           <span class="kicker you">Fine-tune</span>
           <h3>Make the last touches by hand.</h3>
-          <p>It's a real timeline. Trim a clip, drag it somewhere else, or change its sound, fades, color and words. One Undo takes back your changes and Claude's.</p>
+          <p>Click any shot and its settings show up on the right: sound, music, fades, color and words. Trim it or drag it somewhere else. Want every tool? The Full editor is one click away. One Undo takes back your changes and Claude's.</p>
           <div class="hand">one Undo for you and Claude</div>
         </div>
       </div>
       <div class="row flip">
-        <div class="pic">
-          <div class="win"><div class="bar"><span></span><span></span><span></span></div>
-            <img src="img/finished.jpg" width="1400" height="788" loading="lazy" alt="The finished video: a sunset with the title Lake Week, Summer 2026."></div>
-          <img class="inset" src="img/make.jpg" width="1000" height="710" loading="lazy" alt="The Make the video window: Full size, Smaller, or Tiny for texting.">
-        </div>
+        <div class="pic"><div class="win"><div class="bar"><span></span><span></span><span></span></div>
+          <img src="img/make.jpg" width="1800" height="1125" loading="lazy" alt="The Make the video window: Full size, Smaller, or Tiny for texting."></div></div>
         <div class="txt">
           <span class="kicker ai">Share</span>
           <h3>Make the video. Share it.</h3>
@@ -189,34 +181,34 @@
     <p class="lead">It's perfect for family videos, and for making videos for work, school, home or your passion project.</p>
     <div class="grid" style="text-align:left">
       <div class="feat">
-        <div class="ic" style="background:var(--gold-pale)"><svg viewBox="0 0 24 24" fill="none" stroke="#B98800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+        <div class="ic tile c-music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
         <h3>Free music included</h3>
         <p>12 starter songs (upbeat, calm and heartfelt), free to use with no credit needed. Add your own any time.</p>
       </div>
       <div class="feat">
-        <div class="ic" style="background:var(--blue-pale)"><svg viewBox="0 0 24 24" fill="none" stroke="#1D4ED8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 9h10M7 13h6"/></svg></div>
-        <h3>Words on screen</h3>
-        <p>Titles, captions and "up next" cards, in a clean style that looks good on any video.</p>
+        <div class="ic tile c-words"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 9h10M7 13h6"/></svg></div>
+        <h3>Words and effects</h3>
+        <p>Titles, captions that follow the voice, name bars, map pins, arrows, snow and confetti. Click to see a sample first.</p>
       </div>
       <div class="feat">
-        <div class="ic" style="background:#E6F4EA"><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="12" height="12" rx="2"/><rect x="16" y="4" width="6" height="16" rx="1.5"/></svg></div>
+        <div class="ic tile c-photos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="12" height="12" rx="2"/><rect x="16" y="4" width="6" height="16" rx="1.5"/></svg></div>
         <h3>Wide, tall or square</h3>
         <p>One click makes a phone-sized copy, and Claude keeps faces in the frame.</p>
       </div>
       <div class="feat">
-        <div class="ic" style="background:var(--gold-pale)"><svg viewBox="0 0 24 24" fill="none" stroke="#B98800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></div>
+        <div class="ic tile c-effects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></div>
         <h3>Pick your size</h3>
         <p>Full quality for the big screen, or a smaller copy that fits in an email or a text.</p>
       </div>
       <div class="feat">
-        <div class="ic" style="background:var(--blue-pale)"><svg viewBox="0 0 24 24" fill="none" stroke="#1D4ED8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+        <div class="ic tile c-videos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
         <h3>Your photos stay yours</h3>
         <p>Everything lives on your Mac. Your originals are never changed, and nothing is uploaded to edit them.</p>
       </div>
       <div class="feat">
-        <div class="ic" style="background:#E6F4EA"><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div>
-        <h3>Make it your own</h3>
-        <p>Free and open. Want a new button or a different look? Ask your Claude to add it.</p>
+        <div class="ic tile c-coral"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div>
+        <h3>Simple to start</h3>
+        <p>A short tour shows you around. Start in the Simple view, and open the Full editor when you want every tool.</p>
       </div>
     </div>
   </div>
@@ -224,7 +216,7 @@
 
 <section class="together">
   <div class="wrap">
-    <h2>Beautiful videos,<br><span style="color:var(--gold)">made together.</span></h2>
+    <h2>Beautiful videos,<br><span style="color:var(--accent)">made together.</span></h2>
     <p class="lead">You bring the story and the eye for what matters. Claude brings the speed and the patience. Together you get the video you pictured, in no time.</p>
     <div class="pair">
       <div class="who"><small>You bring</small><b>The moments and the feel</b></div>
@@ -242,9 +234,9 @@
         <h2>Get it free</h2>
         <p class="soft" style="margin-top:16px;font-size:20px">Your Claude sets it up for you. No coding, about 15 to 30 minutes, mostly waiting on downloads.</p>
         <ul class="need">
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>A Mac with macOS 13 (Ventura) or newer, and about 3 GB free</span></li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>A paid Claude account (Pro or higher)</span></li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="#1B7A43" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>The <a href="https://claude.ai/download">Claude desktop app</a></span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="#3D7A5A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>A Mac with macOS 13 (Ventura) or newer, and about 3 GB free</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="#3D7A5A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>A paid Claude account (Pro or higher)</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="#3D7A5A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>The <a href="https://claude.ai/download">Claude desktop app</a></span></li>
         </ul>
       </div>
       <div class="prompt">
@@ -258,6 +250,11 @@
         <p class="hand">Claude takes it from there.</p>
       </div>
     </div>
+    <a class="sister" href="https://wonkyforge.com/art-director/">
+      <img src="img/art-director.png" alt="">
+      <div><b>Making a card or a post too?</b><span>Art Director is Director's sister app, for designs. Claude designs, you tweak.</span></div>
+      <span class="go">Meet Art Director →</span>
+    </a>
   </div>
 </section>
 
