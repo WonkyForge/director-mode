@@ -1,6 +1,13 @@
 {
-  "version": "2.2",
+  "version": "2.2.1",
   "changes": [
+    {
+      "version": "2.2.1",
+      "date": "2026-12-14",
+      "new": [
+        "The tour (the ? button) now shows both screens: Simple first, then you click Full editor for a look around there, and Done brings you back to Simple."
+      ]
+    },
     {
       "version": "2.2",
       "date": "2026-12-14",
