@@ -3441,20 +3441,21 @@ document.addEventListener('mouseover', e => {
    Settings show as a floating card only when something is picked. The timeline is one short row of shots, with a handle for
    the full one. The Simple / Full editor switch at the top right flips to the full editor; the choice is kept on this Mac.
    The Words button shows only Words, Captions and Name bars; Effects shows the rest (the full editor's Effects shows all). */
+// Director's own icons (not Canva's): each sits in a small tile in the color its row has on the timeline
 const SIMPLE_ICON = {
-  videos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>',
-  photos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>',
-  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
-  words: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>',
-  effects: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
-  full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M3 15h18"/></svg>',
+  videos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7.5 4v16M16.5 4v16" /><path d="M3.8 8h3M3.8 12h3M3.8 16h3M17.2 8h3M17.2 12h3M17.2 16h3" stroke-linecap="round"/></svg>',
+  photos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="13" rx="1.5" transform="rotate(-9 9 12.5)"/><rect x="8.5" y="5" width="13" height="13" rx="1.5" transform="rotate(7 15 11.5)" fill="var(--panel)"/><path d="M10 15.5l3-3 2.5 2.5 2-2 2.4 2.4" stroke-linecap="round" transform="rotate(7 15 11.5)"/></svg>',
+  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>',
+  words: '<svg viewBox="0 0 24 24"><text x="12" y="17.5" text-anchor="middle" fill="currentColor" font-family="Georgia,serif" font-weight="700" font-size="15">Aa</text></svg>',
+  effects: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L15 9"/><path d="M13.5 7.5l3 3"/><path d="M18 3v3M16.5 4.5h3M20 11v2M19 12h2M10 3v2M9 4h2"/></svg>',
+  full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>',
 };
 const SIMPLE_NAMES = {videos: 'Videos', photos: 'Photos', music: 'Music', words: 'Words', effects: 'Effects'};
 const WORDISH = ['words', 'captions', 'lower'];
 let shelfOpen = null;
 const isSimple = () => document.body.classList.contains('simple');
-$('#rail').innerHTML = Object.keys(SIMPLE_NAMES).map(k => `<button data-open="${k}">${SIMPLE_ICON[k]}${SIMPLE_NAMES[k]}</button>`).join('') +
-  `<span class="grow"></span><button data-full title="Show every tool">${SIMPLE_ICON.full}Full editor</button>`;
+$('#rail').innerHTML = Object.keys(SIMPLE_NAMES).map(k => `<button data-open="${k}" class="k-${k}"><i>${SIMPLE_ICON[k]}</i>${SIMPLE_NAMES[k]}</button>`).join('') +
+  `<span class="grow"></span><button data-full title="Show every tool" class="k-full"><i>${SIMPLE_ICON.full}</i>Full editor</button>`;
 const TL_SMALL = '⌃ <b>Show the full timeline</b> words, pictures on top, sounds and music rows', TL_BIG = '⌄ <b>Smaller timeline</b> just the shots';
 $('#tlHandle').innerHTML = TL_SMALL;
 function openShelf(what) {

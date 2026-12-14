@@ -710,10 +710,15 @@ body.steps #chatBox{left:auto;right:6px;transform:none;top:6px;bottom:6px;width:
 body.simple #rail.sOnly,body.simple .paneHead.sOnly,body.simple #tlHandle.sOnly{display:flex !important}
 /* the icon strip */
 #rail{width:72px;flex:none;flex-direction:column;align-items:center;gap:4px;padding:10px 0;background:var(--panel);border-right:1px solid var(--line);z-index:41}
-#rail button{width:60px;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border-radius:10px;font-size:11px;color:var(--muted)}
-#rail button svg{width:22px;height:22px}
-#rail button:hover{background:var(--panel2);color:var(--text)}
-#rail button.on{background:var(--panel2);color:var(--accent)}
+#rail button{width:62px;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 0;border-radius:10px;font-size:11px;font-weight:600;color:var(--muted)}
+#rail button i{--c:#8a91a0;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-style:normal;color:color-mix(in srgb,var(--c) 55%,#fff);background:color-mix(in srgb,var(--c) 22%,transparent);border:1px solid color-mix(in srgb,var(--c) 45%,transparent);transition:background .12s,transform .12s}
+#rail button svg{width:21px;height:21px}
+#rail .k-videos i{--c:var(--clip)} #rail .k-photos i{--c:var(--photo)} #rail .k-music i{--c:var(--music)} #rail .k-words i{--c:var(--words)} #rail .k-effects i{--c:var(--over)}
+#rail .k-full i{background:none;border-style:dashed}
+#rail button:hover{color:var(--text)}
+#rail button:hover i{transform:translateY(-1px);background:color-mix(in srgb,var(--c) 38%,transparent)}
+#rail button.on{color:var(--accent)}
+#rail button.on i{background:var(--accent);border-color:var(--accent);color:#111}
 #rail .grow{flex:1}
 /* the shelf slides out over the left side */
 body.simple #app{position:relative}
@@ -760,6 +765,9 @@ body.simple:not(.insProj) #viewerWrap{padding-right:384px}
   body.simple #app{flex-direction:column;padding-bottom:66px}
   body.simple #rail{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;height:66px;flex-direction:row;justify-content:space-around;padding:4px 4px calc(4px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);z-index:62}
   body.simple #rail button{width:auto;flex:1;padding:6px 0}
+  body.simple #rail button{gap:3px;padding:4px 0}
+  body.simple #rail button i{width:32px;height:32px;border-radius:10px}
+  body.simple #rail button svg{width:18px;height:18px}
   body.simple #rail .grow,body.simple #rail [data-full]{display:none}
   body.simple #library{position:fixed;left:0;right:0;top:auto;bottom:66px;width:auto !important;min-width:0;height:40vh;border-radius:16px 16px 0 0;border:1px solid var(--line);border-bottom:0;transform:translateY(110%);box-shadow:0 -10px 40px rgba(0,0,0,.55);z-index:61}
   body.simple.libOpen #library{transform:none}
