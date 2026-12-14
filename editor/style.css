@@ -757,7 +757,7 @@ body.simple #infoBtn,body.simple #wideBtn{display:none}
 body.simple:not(.insProj) #viewerWrap{padding-right:384px}
 
 /* ---------- 2.2: Simple mode on a narrow screen (a phone). The icon strip moves to the bottom and panels slide up.
-   A panel opens only as tall as what's in it and stops just under the picture; its bar drags it taller (Mark, 2026-12-13). ---------- */
+   A panel opens only as tall as what's in it and stops just under the picture; its bar drags it taller. ---------- */
 @media (max-width: 700px) {
   body.simple header{height:44px;gap:8px;padding:0 10px}
   body.simple header .crumbs > *:not(.here),body.simple #status,body.simple #modeSw,body.simple header .ib{display:none}

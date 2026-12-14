@@ -3436,7 +3436,7 @@ document.addEventListener('mouseover', e => {
   tipBox.style.top = (r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8) + 'px';
 });
 
-/* ---------- 2.2: Simple mode (Canva-like; Mark picked option A, 2026-12-13) ----------
+/* ---------- 2.2: Simple mode (option A of the simple-mode mockups) ----------
    A slim strip of icons down the left. Each one slides its shelf panel out over the left side; click away or ✕ tucks it back.
    Settings show as a floating card only when something is picked. The timeline is one short row of shots, with a handle for
    the full one. The Simple / Full editor switch at the top right flips to the full editor; the choice is kept on this Mac.
