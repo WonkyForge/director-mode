@@ -700,3 +700,88 @@ body.steps #chatBox{left:auto;right:6px;transform:none;top:6px;bottom:6px;width:
 
 /* ---------- 2.2: typing words right on the picture ---------- */
 #stageEdit{position:absolute;z-index:60;margin:0;padding:4px 8px;box-sizing:border-box;background:rgba(0,0,0,.45);border:2px solid var(--accent);border-radius:6px;resize:none;outline:none;overflow:hidden;line-height:1.2;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+
+/* ---------- 2.2: Simple mode (body.simple). Full editor is everything without it. ---------- */
+#modeSw{display:flex;align-items:center;background:#111317;border:1px solid var(--line);border-radius:20px;padding:2px;gap:2px}
+#modeSw button{border:0;background:none;border-radius:16px;padding:4px 12px;font-size:12px;color:var(--muted)}
+#modeSw button:hover{color:var(--text)}
+#modeSw button.on{background:var(--accent);color:#111;font-weight:700}
+.sOnly{display:none !important}
+body.simple #rail.sOnly,body.simple .paneHead.sOnly,body.simple #tlHandle.sOnly{display:flex !important}
+/* the icon strip */
+#rail{width:72px;flex:none;flex-direction:column;align-items:center;gap:4px;padding:10px 0;background:var(--panel);border-right:1px solid var(--line);z-index:41}
+#rail button{width:60px;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border-radius:10px;font-size:11px;color:var(--muted)}
+#rail button svg{width:22px;height:22px}
+#rail button:hover{background:var(--panel2);color:var(--text)}
+#rail button.on{background:var(--panel2);color:var(--accent)}
+#rail .grow{flex:1}
+/* the shelf slides out over the left side */
+body.simple #app{position:relative}
+body.simple #library{position:absolute;left:72px;top:0;bottom:0;z-index:40;box-shadow:8px 0 30px rgba(0,0,0,.5);border-radius:0 12px 12px 0;transform:translateX(-110%);opacity:0;pointer-events:none;transition:transform .18s ease,opacity .18s}
+body.simple.libOpen #library{transform:none;opacity:1;pointer-events:auto}
+body.simple.libOpen.sDrag #library{opacity:0;pointer-events:none}
+body.simple #library .tabs{display:none}
+.paneHead{align-items:center;justify-content:space-between;padding:12px 12px 6px;font-weight:700;font-size:15px}
+.paneHead button{border:0;background:none;font-size:16px;color:var(--muted);padding:2px 6px}
+.paneHead button:hover{color:var(--text)}
+/* Words shows only the word groups; Effects shows the rest */
+body.simple.shelfWords #gtabs button:not([data-gtab="words"]):not([data-gtab="captions"]):not([data-gtab="lower"]){display:none}
+body.simple.shelfFx #gtabs button:is([data-gtab="words"],[data-gtab="captions"],[data-gtab="lower"]){display:none}
+/* the settings card floats over the right side, only when something is picked */
+body.simple main{position:relative}
+body.simple #inspector{position:absolute;right:12px;top:12px;bottom:12px;z-index:35;border:1px solid var(--line);border-radius:12px;box-shadow:-8px 0 30px rgba(0,0,0,.45)}
+body.simple.insProj #inspector{display:none}
+body.simple:not(.insProj) #insX{display:flex !important}
+#insX{position:absolute;right:4px;top:4px;z-index:36;width:26px;height:26px;padding:0;border-radius:50%;align-items:center;justify-content:center;font-size:13px;background:var(--panel2);box-shadow:0 2px 8px rgba(0,0,0,.5)}
+/* the timeline: one short row of shots, with a handle to bring it all back */
+body.simple:not(.tlBig) #tlInner > .row:not(#rowMain),body.simple:not(.tlBig) #ruler,body.simple:not(.tlBig) #rowLabels{display:none !important}
+body.simple:not(.tlBig) #rowMain{height:58px}
+body.simple:not(.tlBig) #timelineWrap{height:auto;min-height:0}
+body.simple:not(.tlBig) #timeline{min-height:0}
+body.simple #timelineWrap{margin:0 12px 10px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#tlHandle{justify-content:center;align-items:center;gap:8px;height:26px;margin:0 12px;font-size:11.5px;color:var(--muted);cursor:pointer;border-radius:8px 8px 0 0;flex:none}
+#tlHandle:hover{color:var(--text)}
+#tlHandle b{color:var(--text);font-weight:600}
+/* the toolbar: go to start, play, time, shape, Make the video */
+body.simple #toolbar > :not(#tbPlay):not(#shapeBtn):not(.grow):not(#makeBtn){display:none}
+body.simple #toolbar{border-top:0;background:transparent;height:46px}
+body.simple #toolbar #makeBtn{padding:7px 16px;font-size:13px;border-radius:20px}
+body.simple #playBtn{width:36px;height:36px;border-radius:50%;font-size:14px}
+body.simple #infoBtn,body.simple #wideBtn{display:none}
+/* the picture moves left to stay whole beside the settings card */
+body.simple:not(.insProj) #viewerWrap{padding-right:384px}
+
+/* ---------- 2.2: Simple mode on a narrow screen (a phone). The icon strip moves to the bottom and panels slide up.
+   A panel opens only as tall as what's in it and stops just under the picture; its bar drags it taller (Mark, 2026-12-13). ---------- */
+@media (max-width: 700px) {
+  body.simple header{height:44px;gap:8px;padding:0 10px}
+  body.simple header .crumbs > *:not(.here),body.simple #status,body.simple #modeSw,body.simple header .ib{display:none}
+  body.simple header .brand{font-size:13px}
+  body.simple #app{flex-direction:column;padding-bottom:66px}
+  body.simple #rail{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;height:66px;flex-direction:row;justify-content:space-around;padding:4px 4px calc(4px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);z-index:62}
+  body.simple #rail button{width:auto;flex:1;padding:6px 0}
+  body.simple #rail .grow,body.simple #rail [data-full]{display:none}
+  body.simple #library{position:fixed;left:0;right:0;top:auto;bottom:66px;width:auto !important;min-width:0;height:40vh;border-radius:16px 16px 0 0;border:1px solid var(--line);border-bottom:0;transform:translateY(110%);box-shadow:0 -10px 40px rgba(0,0,0,.55);z-index:61}
+  body.simple.libOpen #library{transform:none}
+  body.simple .paneHead{padding-top:16px}
+  body.simple #inspector{position:fixed;left:0;right:0;top:auto;bottom:66px;width:auto;min-width:0;height:40vh;padding-top:22px;border-radius:16px 16px 0 0;border-bottom:0;z-index:61;box-shadow:0 -10px 40px rgba(0,0,0,.55)}
+  body.simple #insX{position:fixed;z-index:65}
+  body.simple:not(.insProj) #viewerWrap{padding-right:6px}
+  body.simple main{flex-direction:column;flex:1;justify-content:flex-start}
+  body.simple #viewerWrap{padding:6px;flex:none}
+  body.simple #viewer{flex:none;height:50vh}
+  body.simple #dock{margin-top:6px}
+  body.simple #ph .try{display:none}
+  body.simple #chatSend{padding:6px 10px}
+  body.simple #toolbar{height:42px;padding:0 8px}
+  body.simple #toolbar #makeBtn{padding:6px 12px;font-size:12px}
+  body.simple #tlHandle.sOnly{display:none !important}
+  body.simple #timelineWrap{margin:0 6px 6px}
+  body.simple:not(.tlBig) #rowMain{height:48px}
+  body.simple #work{min-height:0}
+  #phGrab{position:fixed;left:0;right:0;height:22px;z-index:64;display:flex;justify-content:center;align-items:center;cursor:ns-resize;touch-action:none}
+  #phGrab[hidden]{display:none}
+  #phGrab i{width:44px;height:5px;border-radius:3px;background:#5a606c}
+  #phGrab:hover i{background:#8a909c}
+}
+@media (min-width: 701px) { #phGrab{display:none !important} }

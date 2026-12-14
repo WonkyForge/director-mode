@@ -243,6 +243,7 @@ async function load() {
   layout();
   if (ensurePieces()) changed();
   renderLibrary(); renderTimeline(); renderInspector(); renderFrame();
+  if (isSimple()) fitSimple();
   loadMusic();
   status('Ready');
   maybeFirstTour();
@@ -717,6 +718,7 @@ function sendState() {
     words_and_pictures_here: PCS().filter(p => playhead >= p._start && playhead < p._start + p.len).map(p => `${p.id} on ${rowName(p.row)}: ${p.what}${p.set ? ' "' + [p.set.a, p.set.b].filter(Boolean).join(' / ').slice(0, 40) + '"' : ' ' + (p.src || '')}`),
     recent_changes: undo.slice(-10).map((e, j, arr) => labelOf(undo.length - arr.length + j)).reverse(),
     total_length: r1(total), pieces: P.items.length,
+    screen: isSimple() ? 'simple (icon strip on the left, short timeline)' : 'full editor',
   };
   const s = JSON.stringify(st, (k, v) => k.startsWith('_') ? undefined : v);
   if (s === lastState) return; lastState = s;
@@ -1594,11 +1596,13 @@ function editOnStage(pid, x, y) {
   const nt = norm(node.textContent);
   const f = fields.find(f => f.val && norm(f.val) === nt) || fields.find(f => f.val && norm(f.val).includes(nt)) || fields.find(f => f.val && nt.includes(norm(f.val))) || fields.find(f => f.val) || fields[0];
   // where the box goes: on those words (a list: on all of its lines)
-  let r = node.getBoundingClientRect();
-  if (f.lines) { let L = 1e9, T = 1e9, R = -1e9, B = -1e9; root.querySelectorAll('*').forEach(n => { if (!hasText(n)) return; const q = n.getBoundingClientRect(); if (!q.width) return; L = Math.min(L, q.left); T = Math.min(T, q.top); R = Math.max(R, q.right); B = Math.max(B, q.bottom); }); if (R > L) r = {left: L, top: T, width: R - L, height: B - T}; }
+  // measure the letters themselves (a piece's box can be the whole frame)
+  const box = n => { const rg = document.createRange(); rg.selectNodeContents(n); const q = rg.getBoundingClientRect(); return q.width ? q : n.getBoundingClientRect(); };
+  const lineCount = n => { const rg = document.createRange(); rg.selectNodeContents(n); return Math.max(1, new Set([...rg.getClientRects()].filter(q => q.width > 1).map(q => Math.round(q.top / 4))).size); };
+  let r = box(node);
+  if (f.lines) { let L = 1e9, T = 1e9, R = -1e9, B = -1e9; root.querySelectorAll('*').forEach(n => { if (!hasText(n)) return; const q = box(n); if (!q.width) return; L = Math.min(L, q.left); T = Math.min(T, q.top); R = Math.max(R, q.right); B = Math.max(B, q.bottom); }); if (R > L) r = {left: L, top: T, width: R - L, height: B - T}; }
   const st = $('#stage'), sr = st.getBoundingClientRect(), cs = getComputedStyle(node);
-  const scale = node.offsetWidth ? node.getBoundingClientRect().width / node.offsetWidth : st.clientWidth / applyShape();
-  const fs = Math.max(12, Math.min(parseFloat(cs.fontSize) * scale, sr.height * 0.22));
+  const fs = Math.max(12, Math.min(box(node).height / lineCount(node) * 0.8, sr.height * 0.22));
   const ta = document.createElement('textarea');
   ta.id = 'stageEdit'; ta.value = f.val; ta.spellcheck = false;
   const w = Math.min(sr.width - 8, Math.max(r.width + 40, sr.width * 0.3)), h = Math.min(sr.height - 8, Math.max(r.height + 12, fs * 1.5 * (f.lines ? f.val.split('\n').length : 1) + 12));
@@ -2054,6 +2058,7 @@ function renderInspector() {
   const el = $('#inspector');
   if (sel && sel.pid) { const p = pieceById(sel.pid); if (p) sel.id = p.at; else sel = {type: 'item', id: sel.id}; }
   const it = sel && findItem(sel.id);
+  document.body.classList.toggle('insProj', !it);  // simple mode shows the settings card only when something is picked
   if (!it) { sel = null; return renderProjectPanel(el); }
   if (sel.type === 'mclip') return renderPiecePanel(el);
   if (sel.type === 'song') return renderSongPanel(el, it);
@@ -3431,8 +3436,122 @@ document.addEventListener('mouseover', e => {
   tipBox.style.top = (r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8) + 'px';
 });
 
+/* ---------- 2.2: Simple mode (Canva-like; Mark picked option A, 2026-12-13) ----------
+   A slim strip of icons down the left. Each one slides its shelf panel out over the left side; click away or ✕ tucks it back.
+   Settings show as a floating card only when something is picked. The timeline is one short row of shots, with a handle for
+   the full one. The Simple / Full editor switch at the top right flips to the full editor; the choice is kept on this Mac.
+   The Words button shows only Words, Captions and Name bars; Effects shows the rest (the full editor's Effects shows all). */
+const SIMPLE_ICON = {
+  videos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>',
+  photos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>',
+  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  words: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>',
+  effects: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
+  full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M3 15h18"/></svg>',
+};
+const SIMPLE_NAMES = {videos: 'Videos', photos: 'Photos', music: 'Music', words: 'Words', effects: 'Effects'};
+const WORDISH = ['words', 'captions', 'lower'];
+let shelfOpen = null;
+const isSimple = () => document.body.classList.contains('simple');
+$('#rail').innerHTML = Object.keys(SIMPLE_NAMES).map(k => `<button data-open="${k}">${SIMPLE_ICON[k]}${SIMPLE_NAMES[k]}</button>`).join('') +
+  `<span class="grow"></span><button data-full title="Show every tool">${SIMPLE_ICON.full}Full editor</button>`;
+const TL_SMALL = '⌃ <b>Show the full timeline</b> words, pictures on top, sounds and music rows', TL_BIG = '⌄ <b>Smaller timeline</b> just the shots';
+$('#tlHandle').innerHTML = TL_SMALL;
+function openShelf(what) {
+  if (shelfOpen === what) return closeShelf();
+  shelfOpen = what;
+  libTab = what === 'words' ? 'effects' : what;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === libTab));
+  document.body.classList.toggle('shelfWords', what === 'words');
+  document.body.classList.toggle('shelfFx', what === 'effects');
+  if (what === 'words' && !WORDISH.includes(fxTab)) fxTab = 'words';
+  if (what === 'effects' && WORDISH.includes(fxTab)) fxTab = 'moves';
+  $('#paneTitle').textContent = SIMPLE_NAMES[what];
+  document.body.classList.add('libOpen');
+  document.querySelectorAll('#rail [data-open]').forEach(b => b.classList.toggle('on', b.dataset.open === what));
+  renderLibrary();
+}
+function closeShelf() {
+  shelfOpen = null; document.body.classList.remove('libOpen');
+  document.querySelectorAll('#rail [data-open]').forEach(b => b.classList.remove('on'));
+}
+// fit the whole video into the short timeline
+function fitSimple() {
+  if (!P || !total) return;
+  const zs = $('#zoom'), w = $('#timeline').clientWidth - 24;
+  if (w > 100) { pps = clamp(w / total, +zs.min || 1, +zs.max || 200); zs.value = pps; renderTimeline(); }
+}
+function setSimple(on, keep = true) {
+  document.body.classList.toggle('simple', on);
+  if (!on) { closeShelf(); document.body.classList.remove('shelfWords', 'shelfFx', 'tlBig'); $('#tlHandle').innerHTML = TL_SMALL; }
+  document.querySelectorAll('#modeSw button').forEach(b => b.classList.toggle('on', (b.dataset.mode === 'simple') === on));
+  if (keep) try { localStorage.setItem('editorMode', on ? 'simple' : 'full'); } catch (e) {}
+  if (P) { renderLibrary(); renderTimeline(); renderFrame(); if (on) fitSimple(); scheduleState(); }
+  dispatchEvent(new Event('resize'));
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  const m = t.closest('#modeSw button'); if (m) return setSimple(m.dataset.mode === 'simple');
+  if (!isSimple()) return;
+  if (t.closest('#rail [data-full]')) return setSimple(false);
+  const r = t.closest('#rail [data-open]'); if (r) return openShelf(r.dataset.open);
+  if (t.closest('#paneX')) return closeShelf();
+  if (t.closest('#insX')) { sel = null; renderTimeline(); renderInspector(); scheduleState(); return; }
+  if (t.closest('#tlHandle')) {
+    const big = document.body.classList.toggle('tlBig'); $('#tlHandle').innerHTML = big ? TL_BIG : TL_SMALL;
+    renderTimeline(); dispatchEvent(new Event('resize')); return;
+  }
+});
+// a click anywhere else tucks the shelf back (not on the picture, so words can be dragged there with it open)
+addEventListener('pointerdown', e => {
+  if (shelfOpen && isSimple() && !e.target.closest('#library,#rail,#stage,#tour,#motionModal,#srcModal,#projModal,#tipBox,#beatPop,#shapePop')) closeShelf();
+}, true);
+// while something is dragged from the shelf, the shelf gets out of the way so the timeline shows
+addEventListener('dragstart', e => { if (isSimple() && e.target.closest && e.target.closest('#library')) setTimeout(() => document.body.classList.add('sDrag'), 0); });
+addEventListener('dragend', () => document.body.classList.remove('sDrag'));
+addEventListener('drop', () => document.body.classList.remove('sDrag'));
+addEventListener('keydown', e => { if (e.key === 'Escape' && shelfOpen && !e.target.matches('input,textarea,select')) closeShelf(); });
+// On a narrow screen (a phone), the picture always shows whole: a panel stops just under it, and the bar on top drags it
+// taller. If the panel needs more room (a tall video), the picture shrinks so it still shows whole above it.
+const PHONE = matchMedia('(max-width: 700px)');
+let phoneH = null, fitting = false;
+document.body.insertAdjacentHTML('beforeend', '<div id="phGrab" hidden title="Drag to make the panel taller or shorter"><i></i></div>');
+const phonePanel = () => document.body.classList.contains('libOpen') ? $('#library') : document.body.classList.contains('insProj') ? null : $('#inspector');
+function fitPhone() {
+  if (fitting) return; fitting = true;
+  const v = $('#viewer'), grab = $('#phGrab'), on = isSimple() && PHONE.matches, pan = on ? phonePanel() : null;
+  [$('#library'), $('#inspector')].forEach(x => { if (x !== pan) x.style.height = ''; });
+  const vt = v.getBoundingClientRect().top, full = Math.min(v.clientWidth / frameAR(), innerHeight * 0.5);
+  v.style.height = on ? full + 'px' : '';
+  if (!pan) { grab.hidden = true; phoneH = null; $('#insX').style.top = ''; fitting = false; return; }
+  const railTop = $('#rail').getBoundingClientRect().top;
+  pan.style.height = 'auto';
+  const need = pan.offsetHeight + 22, room = railTop - (vt + full) - 6, minH = Math.min(need, innerHeight * 0.38);
+  let h = phoneH ?? Math.min(need, Math.max(room, minH));
+  h = Math.max(90, Math.min(h, railTop - 120));
+  pan.style.height = h + 'px';
+  const top = railTop - h;
+  v.style.height = Math.max(60, Math.min(full, top - 6 - vt)) + 'px';   // the panel would cover the picture: shrink the picture
+  grab.hidden = false; grab.style.bottom = (innerHeight - railTop + h - 22) + 'px';
+  $('#insX').style.top = (top + 6) + 'px';
+  fitting = false;
+}
+const refitPhone = () => requestAnimationFrame(fitPhone);
+$('#phGrab').addEventListener('pointerdown', e => {
+  const pan = phonePanel(); if (!pan) return;
+  e.preventDefault();
+  const y0 = e.clientY, h0 = pan.offsetHeight;
+  const mv = ev => { phoneH = h0 + (y0 - ev.clientY); fitPhone(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+});
+new MutationObserver(() => { if (PHONE.matches) refitPhone(); }).observe($('#inspector'), {childList: true});
+new MutationObserver(() => { if (!document.body.classList.contains('libOpen') && !phonePanel()) phoneH = null; refitPhone(); }).observe(document.body, {attributes: true, attributeFilter: ['class']});
+addEventListener('resize', refitPhone);
+{ let m = null; try { m = localStorage.getItem('editorMode'); } catch (e) {} setSimple(m ? m === 'simple' : true, false); }
+
 /* ---------- First-time tour: points at each part, one step at a time ---------- */
-const TOUR = [
+let TOUR = [
   ['#projBtn', 'Your projects', 'Every project and video lives here. Click + to start a new one.'],
   ['#library', 'Your photos, videos, music and effects', 'Drag anything onto the timeline to add it. Double-click a video to watch the whole thing. Effects has titles, movements and transitions. The i button tells you more.'],
   ['#viewer', 'The preview', 'Watch your edit here. Press the space bar to play and pause. The finished video looks sharper.'],
@@ -3445,8 +3564,18 @@ const TOUR = [
   ['#makeBtn', 'Make the video', 'When you like it, click here and pick a size. It lands in your Downloads folder.'],
   ['#tourBtn', 'That\'s it', 'Click ? any time to see this again.'],
 ];
+// simple mode's own tour (2.2): its parts, fewer steps
+const TOUR_FULL = TOUR, TOUR_SIMPLE = [
+  ['#modeSw', 'Simple or full', 'You\'re in Simple: just the basics. Click Full editor any time to see every tool, and Simple to come back.'],
+  ['#rail', 'Your things', 'Videos, photos, music, words and effects. Click one and its panel slides out. Drag anything onto the shots at the bottom to add it.'],
+  ['#viewer', 'The preview', 'Watch your edit here. Press the space bar to play and pause. Double-click words on the picture to change them right there.'],
+  ['#timelineWrap', 'Your shots', 'Your video, left to right. Click a shot to change it, drag to reorder. Show the full timeline brings every row.'],
+  ['#dock', 'Ask Claude', 'You\'re the director. Tell Claude what you want, by typing here or by holding the Option key and talking.'],
+  ['#makeBtn', 'Make the video', 'When you like it, click here and pick a size. It lands in your Downloads folder.'],
+  ['#tourBtn', 'That\'s it', 'Click ? any time to see this again.'],
+];
 let tourAt = -1;
-function startTour() { $('#projModal').hidden = true; tourAt = 0; $('#tour').hidden = false; showTourStep(); }
+function startTour() { TOUR = isSimple() ? TOUR_SIMPLE : TOUR_FULL; closeShelf(); $('#projModal').hidden = true; tourAt = 0; $('#tour').hidden = false; showTourStep(); }
 function endTour() { $('#tour').hidden = true; tourAt = -1; try { localStorage.setItem('tourDone', '1'); } catch (e) {} }
 function showTourStep() {
   const [q, title, text] = TOUR[tourAt], el = $(q);

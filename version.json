@@ -1,6 +1,17 @@
 {
-  "version": "2.1",
+  "version": "2.2",
   "changes": [
+    {
+      "version": "2.2",
+      "date": "2026-12-14",
+      "new": [
+        "Simple mode, for an easier start: a slim strip of icons down the left (Videos, Photos, Music, Words, Effects). Click one and its panel slides out; click away and it tucks back. Settings show only when you click something, and the timeline is one short row of your shots.",
+        "A Simple / Full editor switch at the top right. Full editor is everything you had before. Director remembers which one you like.",
+        "Change words right on the picture: double-click them, type, and press Enter (Esc to cancel).",
+        "Find more free is now a small button beside + Add, and its list of sites drops down under it.",
+        "On a narrow window (like a phone-sized one), simple mode puts its icons along the bottom and keeps the picture whole above any panel."
+      ]
+    },
     {
       "version": "2.1",
       "date": "2026-12-14",

@@ -661,7 +661,7 @@ kinds too; sound effects are pieces with "what": "sound" on the sfx rows, see GU
 file directly: keep it valid JSON, keep existing ids, give new items and pieces a new unique id, times are seconds.
 The editor shows your changes the moment the file changes, and they can press Undo.
 📍 tags in their message mark spots they clicked on the timeline while talking or typing, right where they said "here" or "this one". Each tag says which piece (clip 4 = the 4th piece on the main row) and the time in the video; the part in [brackets] gives the item id and file. Trust the tags over your own guess.
-.helper/state_{name}.json says what they have selected and where the red line is ("this clip", "here"), plus their recent changes. Helpful files: .project/transcripts/<video>.srt (what people
+.helper/state_{name}.json says what they have selected and where the red line is ("this clip", "here"), plus their recent changes, and which screen they're on ("screen": Simple mode has an icon strip on the left with Videos, Photos, Music, Words and Effects and a short timeline of just the shots; the full editor has the shelf and every row). Say where to click on the screen they see. Helpful files: .project/transcripts/<video>.srt (what people
 say), .helper/library.json (every video and photo with dates and first words), .helper/live.json (photos that have Live clips).
 To look at a moment, you may grab one frame with ffmpeg from Originals/<file> into .helper/ and Read it.
 To look through lots of photos and videos at once (to pick the best ones), run exactly this, on its own (no cd, no pipes,

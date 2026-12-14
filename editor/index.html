@@ -13,12 +13,15 @@
   <nav class="crumbs"><button id="projBtn" title="All your projects and videos">📁 My projects</button><i>›</i><button id="projName" title="This project's videos"></button><i>›</i><span id="projTitle" class="here"></span></nav>
   <span class="grow"></span>
   <span id="status"></span>
+  <div id="modeSw" title="Simple shows just the basics. Full editor shows every tool."><button data-mode="simple">Simple</button><button data-mode="full">Full editor</button></div>
   <button id="setBtn" class="ib" title="Settings and My style">⚙</button>
   <button id="tourBtn" class="ib" title="Show me around">?</button>
 </header>
 
 <div id="app">
+  <nav id="rail" class="sOnly"></nav>
   <section id="library">
+    <div class="paneHead sOnly"><span id="paneTitle"></span><button id="paneX" title="Put this away">✕</button></div>
     <div class="tabs"><button data-tab="videos" class="on">Videos</button><button data-tab="photos">Photos</button><button data-tab="music">Music</button><button data-tab="effects">Effects</button></div>
     <div id="fxTop"><button id="addBtn" class="addOwn">+ Add videos</button><span id="moreSlot"></span><span class="grow"></span><button id="infoBtn" class="iconBtn" title="How this works">i</button><button id="wideBtn" class="iconBtn" title="Make the shelf wider">⤢</button></div>
     <div id="gtabs"></div>
@@ -54,6 +57,7 @@
       </section>
 
       <section id="inspector"></section>
+      <button id="insX" class="sOnly" title="Close (Esc)">✕</button>
     </main>
 
     <div id="toolbar">
@@ -81,6 +85,7 @@
       <button id="makeBtn" class="primary" title="Make the finished video file">🎬 Make the video</button>
     </div>
 
+    <div id="tlHandle" class="sOnly"></div>
     <section id="timelineWrap">
       <div id="rowLabels">
         <div class="rl ruler-l"></div>
