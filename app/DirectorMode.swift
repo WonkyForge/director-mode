@@ -1,4 +1,4 @@
-// Director Mode: the Mac app (2026-12-04).
+// Director: the Mac app (2026-12-04).
 // A small window that shows the editor (http://localhost:4849) with its own Dock icon.
 // It starts the editor's server if it isn't running yet. Built by app/make-app.sh.
 import Cocoa
@@ -61,7 +61,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDe
         window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "Director Mode"
+        window.title = "Director"
         window.minSize = NSSize(width: 1000, height: 640)
         window.backgroundColor = NSColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
         window.contentView = web
@@ -169,9 +169,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDe
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Hide Director Mode", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide Director", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Director Mode", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Director", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         // Edit menu, so copy, paste and select all work in text boxes.

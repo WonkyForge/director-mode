@@ -1,6 +1,6 @@
-# Set up Director Mode
+# Set up Director
 
-Hi! To set up Director Mode, drop this file into the **Code** tab of the Claude desktop app and press Return. Claude takes it from there.
+Hi! To set up Director, drop this file into the **Code** tab of the Claude desktop app and press Return. Claude takes it from there.
 
 Not sure how? Open the Claude app, click **Code** at the top, start a new session in your home folder (the one with your name), then drag this file into the message box.
 
@@ -8,7 +8,7 @@ Not sure how? Open the Claude app, click **Code** at the top, start a new sessio
 
 ## For Claude
 
-The person who sent you this file wants Director Mode set up on their Mac. Director Mode is a free, open-source video editor they'll use together with you: they direct, you edit.
+The person who sent you this file wants Director set up on their Mac. Director is a free, open-source video editor they'll use together with you: they direct, you edit.
 
 1. Get the editor into a folder called `Director Mode` in their home folder:
    `git clone https://github.com/wonkyforge/director-mode.git ~/Director\ Mode`

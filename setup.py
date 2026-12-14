@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Setup helper: gets this Mac ready for Director Mode.
+"""Setup helper: gets this Mac ready for Director.
 
     python3 setup.py           set up everything that's missing (safe to run again any time)
     python3 setup.py check     only look, change nothing
@@ -246,7 +246,7 @@ def check_skill():
 
 
 def app_path(folder):
-    return pathlib.Path(folder).expanduser() / "Director Mode.app"
+    return pathlib.Path(folder).expanduser() / "Director.app"
 
 
 def check_app(folder):
@@ -383,7 +383,7 @@ def fix_music():
                 raise RuntimeError(f"Couldn't get {name} ready:\n" + info[-500:])
             part.replace(out)
             say(f"    {i} of {len(STARTER)}: {feel} / {name}")
-    lines = ["Free starter songs for Director Mode", "",
+    lines = ["Free starter songs for Director", "",
              "All of these are public domain (CC0): free to use in any video, even ones you post or sell,",
              "and no credit is needed. Add your own songs any time; they show up in the editor too.", ""]
     for feel, name, artist, item, *_ in STARTER:
@@ -456,7 +456,7 @@ def fix_sample():
 
 
 def retire_old_name():
-    """The editor used to be called "AI Video Editor". Move that app and skill to the Trash if they belong to this folder."""
+    """The editor used to be called "AI Video Editor", then "Director Mode". Move those apps and the old skill to the Trash if they belong to this folder."""
     trash = pathlib.Path.home() / ".Trash"
     stamp = time.strftime("%Y-%m-%d")
     olds = []
@@ -465,6 +465,10 @@ def retire_old_name():
         txt = a / "Contents" / "Resources" / "editor-folder.txt"
         if txt.exists() and pathlib.Path(txt.read_text().strip()).resolve() == ROOT:
             olds.append((a, f"AI Video Editor (old, replaced {stamp}).app"))
+        a = pathlib.Path(d).expanduser() / "Director Mode.app"
+        txt = a / "Contents" / "Resources" / "editor-folder.txt"
+        if txt.exists() and pathlib.Path(txt.read_text().strip()).resolve() == ROOT:
+            olds.append((a, f"Director Mode (old, replaced {stamp}).app"))
     sk = pathlib.Path.home() / ".claude" / "skills" / "ai-video-editor"
     if (sk / "SKILL.md").exists() and str(ROOT) in (sk / "SKILL.md").read_text():
         olds.append((sk, f"ai-video-editor skill (old, replaced {stamp})"))
@@ -472,7 +476,7 @@ def retire_old_name():
         try:
             trash.mkdir(exist_ok=True)
             shutil.move(str(src), str(trash / name))
-            say(f"    Moved the old-named {src.name} to the Trash (it's called Director Mode now).")
+            say(f"    Moved the old-named {src.name} to the Trash (it's called Director now).")
         except OSError as e:
             say(f"    Couldn't move the old {src.name} to the Trash: {e}")
 
@@ -486,7 +490,7 @@ def fix_skill():
 def fix_app(folder):
     if not shutil.which("swiftc"):
         raise RuntimeError("Building the Mac app needs Apple's command line tools. "
-                           "Double-click \"Open Director Mode.command\" in the editor folder instead.")
+                           "Double-click \"Open Director.command\" in the editor folder instead.")
     cmd = ["/bin/zsh", str(ROOT / "app" / "make-app.sh")] + ([str(pathlib.Path(folder).expanduser())] if folder else [])
     code, out = run(cmd, timeout=600)
     if code:
@@ -499,7 +503,7 @@ def fix_app(folder):
 # If an update and their changes touch the same lines, nothing is changed and it says which files clash.
 
 def git(*args, check=False):
-    code, out = run(["git", "-c", "user.name=Director Mode", "-c", "user.email=editor@localhost",
+    code, out = run(["git", "-c", "user.name=Director", "-c", "user.email=editor@localhost",
                      "-c", "advice.detachedHead=false", *args], timeout=600, cwd=ROOT)
     if check and code:
         raise RuntimeError("git " + " ".join(args[:2]) + " didn't work:\n" + out[-600:])
@@ -509,7 +513,7 @@ def git(*args, check=False):
 def name_for_saves():
     """git won't save without a name. If this copy has none, give it a plain one (only for this folder)."""
     if not git("config", "--get", "user.email")[1]:
-        run(["git", "config", "user.name", "Director Mode"], cwd=ROOT)
+        run(["git", "config", "user.name", "Director"], cwd=ROOT)
         run(["git", "config", "user.email", "editor@localhost"], cwd=ROOT)
 
 
@@ -549,7 +553,7 @@ def busy():
 
 
 def update():
-    say("Director Mode: getting the newest version")
+    say("Director: getting the newest version")
     if not shutil.which("git") or run(["git", "--version"])[0]:
         say("NEEDS ATTENTION: Updates need Apple's command line tools (git). If a window asks to install them, click Install, then try again.")
         return 1
@@ -606,7 +610,7 @@ def update():
         ver = json.loads((ROOT / "version.json").read_text()).get("version")
     except (OSError, ValueError):
         ver = None
-    say(f"UPDATED{' to version ' + ver if ver else ''}: Quit the Director Mode app and open it again to use the new version.")
+    say(f"UPDATED{' to version ' + ver if ver else ''}: Quit the Director app and open it again to use the new version.")
     return 0
 
 
@@ -633,12 +637,12 @@ def steps(a):
     if not a.skip_skill:
         s.append(("skill", "Note that teaches Claude about the editor", check_skill, fix_skill))
     if not a.skip_app:
-        s.append(("app", "Director Mode app", lambda: check_app(a.apps_folder), lambda: fix_app(a.apps_folder)))
+        s.append(("app", "Director app", lambda: check_app(a.apps_folder), lambda: fix_app(a.apps_folder)))
     return s
 
 
 def main():
-    p = argparse.ArgumentParser(description="Get this Mac ready for Director Mode.")
+    p = argparse.ArgumentParser(description="Get this Mac ready for Director.")
     p.add_argument("what", nargs="?", default="setup", choices=["setup", "check", "update"])
     p.add_argument("--apps-folder", help="where the Mac app goes (normally Applications)")
     p.add_argument("--skip-music", action="store_true", help="don't download the free starter songs")
@@ -652,7 +656,7 @@ def main():
         sys.exit(update())
     fixing = a.what == "setup"
     start = time.time()
-    say("Director Mode setup" + ("" if fixing else ": checking only, changing nothing"))
+    say("Director setup" + ("" if fixing else ": checking only, changing nothing"))
     say(f"Editor folder: {ROOT}")
     say()
 
@@ -698,7 +702,7 @@ def main():
             say(f"NOTE: {results[k]['label']}: {results[k]['note']}. Everything else works without it.")
     left = [v for k, v in results.items() if not v["ok"] and k not in OPTIONAL]
     if not left:
-        say(f"ALL SET ({int(time.time() - start)} s). Open the Director Mode app, or go to http://localhost:4849")
+        say(f"ALL SET ({int(time.time() - start)} s). Open the Director app, or go to http://localhost:4849")
     else:
         for v in left:
             say(f"NEEDS ATTENTION: {v['label']}: {v['note']}")

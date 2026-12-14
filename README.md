@@ -1,8 +1,8 @@
-# Director Mode
+# Director
 
 **You direct. AI edits.**
 
-Director Mode is a video editor you and Claude use together. You bring the photos and videos and say what you want. Claude makes the first cut. You watch, coach Claude in plain words, and make small fixes by hand. You both see the same edit at the same time.
+Director is a video editor you and Claude use together. You bring the photos and videos and say what you want. Claude makes the first cut. You watch, coach Claude in plain words, and make small fixes by hand. You both see the same edit at the same time.
 
 You're the director and Claude is the editor. Most of the work is talking. The rest is a quick trim or delete when that's faster than explaining.
 
@@ -21,13 +21,13 @@ The easy way: go to [directormode.wonkyforge.com](https://directormode.wonkyforg
 2. Start a new session in your home folder (the one with your name).
 3. Paste this and send it:
 
-   > Set up Director Mode from https://github.com/wonkyforge/director-mode. Put it in a folder called "Director Mode" in my home folder, then follow its SETUP.md.
+   > Set up Director from https://github.com/wonkyforge/director-mode. Put it in a folder called "Director Mode" in my home folder, then follow its SETUP.md.
 
 4. Claude downloads the editor and the free helper programs it needs (about 1.5 GB). It tells you how it's going. You can keep using your Mac. Claude asks before it runs each step on your Mac; click **Allow** (or **Always allow**) when it does.
 5. Claude will ask you to do one thing yourself: sign in to Claude Code once, in the Terminal app. Claude walks you through it. This lets the editor's own **Talk to Claude** button work.
 6. If a window pops up asking to install "command line developer tools," click **Install** and wait for it to finish. This is from Apple and is normal on a new Mac.
 
-When it's done you'll have a **Director Mode** app in your Applications folder. Drag it to your Dock if you like.
+When it's done you'll have a **Director** app in your Applications folder. Drag it to your Dock if you like.
 
 ## Make your first video
 1. Put the photos and videos for one video in a folder (for example, a folder on your Desktop called "Lake Trip").
@@ -63,11 +63,11 @@ It's your copy. Ask your Claude for a new button, a different look, or a feature
 Tell Claude "update my video editor." It brings in the newest version and keeps any changes you or your Claude made to the editor. Your projects, music and settings are never touched.
 
 ## If something isn't working
-Ask your Claude: "Check Director Mode setup." It runs a check that looks at everything and changes nothing, then fixes what it can and tells you plainly about anything it can't.
+Ask your Claude: "Check Director setup." It runs a check that looks at everything and changes nothing, then fixes what it can and tells you plainly about anything it can't.
 
 Found a bug, or have an idea? [Open an issue on GitHub](https://github.com/wonkyforge/director-mode/issues) (a free GitHub account is needed). Your Claude can write it up for you.
 
-To remove the editor, delete its folder and the **Director Mode** app from Applications. Your projects in Movies > My Video Projects stay unless you delete them too.
+To remove the editor, delete its folder and the **Director** app from Applications. Your projects in Movies > My Video Projects stay unless you delete them too.
 
 ## License
 Free to use, change and share, under the MIT License (see LICENSE). It comes with no promises: use it at your own risk.

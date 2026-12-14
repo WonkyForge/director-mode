@@ -1,4 +1,4 @@
-# Map data in Director Mode
+# Map data in Director
 
 - **Country outlines:** [Natural Earth](https://www.naturalearthdata.com/) (public domain), packaged by [world-atlas](https://github.com/topojson/world-atlas) (ISC license).
 - **US state outlines:** US Census Bureau, packaged by [us-atlas](https://github.com/topojson/us-atlas) (ISC license).

@@ -1,4 +1,4 @@
-"""Match test (Director Mode 2.0, Stage 0): does the finished video look like the preview?
+"""Match test (Director 2.0, Stage 0): does the finished video look like the preview?
 
   "$(python3 edits/tools.py python)" tests/match.py "<project folder>" video1 [--at 3.2 7.5] [--browser webkit|chromium] [--skip-render]
 

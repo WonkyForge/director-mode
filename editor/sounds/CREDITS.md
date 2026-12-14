@@ -1,4 +1,4 @@
-# Sounds in Director Mode
+# Sounds in Director
 
 These 18 sound effects come with the app. Every one is a real recording with a CC0 license ("no rights kept"):
 anyone can use, change and share them, in any video, with no credit needed. Credit below anyway, to be nice.

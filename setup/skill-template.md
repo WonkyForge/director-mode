@@ -1,17 +1,17 @@
 ---
 name: director-mode
-description: Make and edit videos with the person in Director Mode on this Mac, a co-editor app where Claude does most of the editing and the person watches, coaches and tweaks. Use when they want to make a video from their photos and videos, change a video they're working on, add music or words, or ask about Director Mode (their AI video editor), even if they don't name the app.
+description: Make and edit videos with the person in Director on this Mac, a co-editor app where Claude does most of the editing and the person watches, coaches and tweaks. Use when they want to make a video from their photos and videos, change a video they're working on, add music or words, or ask about Director (their AI video editor), even if they don't name the app.
 ---
 
-# Director Mode
+# Director
 
-Director Mode is set up on this Mac. Its folder is:
+Director is set up on this Mac. Its folder is:
 
     {EDITOR}
 
 Before doing anything with a video, read `{EDITOR}/GUIDE.md`. It explains how to interview them, bring in their photos and videos, build the first draft, and change the edit. Follow it.
 
-- The editor runs at http://localhost:4849. The "Director Mode" app (in Applications) opens it in its own window and starts it if needed. If it isn't running, start it with `python3 "{EDITOR}/editor/server.py"` in the background, or open the app.
+- The editor runs at http://localhost:4849. The "Director" app (in Applications) opens it in its own window and starts it if needed. If it isn't running, start it with `python3 "{EDITOR}/editor/server.py"` in the background, or open the app.
 - Their projects are in the folder named in `{EDITOR}/settings.json` (`projects_folder`, usually ~/Movies/My Video Projects).
 - If something doesn't work (no sound to words, finished video won't make), run `python3 "{EDITOR}/setup.py" check` and follow `{EDITOR}/SETUP.md`.
 - To get the newest version of the editor, run `python3 "{EDITOR}/setup.py" update` (it keeps their own changes; SETUP.md, Updating, says what to do with the result).

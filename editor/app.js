@@ -1,4 +1,4 @@
-/* Director Mode: a co-editor. You and Claude edit the same video together.
+/* Director: a co-editor. You and Claude edit the same video together.
    It plays a rough preview; Claude makes the finished video from the saved project file. */
 'use strict';
 let glow = new Set(), glowMusic = new Set();
@@ -2376,7 +2376,7 @@ function showStartSteps() {
   if (!el) { el = document.createElement('div'); el.id = 'startSteps'; $('#viewer').appendChild(el); }
   const folder = localStorage.getItem(folderKey()) || '';
   const examples = (P.brief && P.brief.examples) || [];
-  const opener = `Let's make a video in Director Mode. Project: "${$('#projName').textContent}", ${NAME}.${folder ? ' My photos and videos are in: ' + folder : ''}`;
+  const opener = `Let's make a video in Director. Project: "${$('#projName').textContent}", ${NAME}.${folder ? ' My photos and videos are in: ' + folder : ''}`;
   el.hidden = false;
   const html = `<div class="ss"><h2>Let's make your first draft</h2>
     <ol>
@@ -3439,7 +3439,7 @@ async function checkUpdate() {
   if (!r.latest) return;
   const b = document.createElement('button');
   b.id = 'updBtn'; b.textContent = '✨ Update ready';
-  b.title = `Director Mode ${r.latest} is ready. You have ${r.current}.`;
+  b.title = `Director ${r.latest} is ready. You have ${r.current}.`;
   b.onclick = e => { e.stopPropagation(); showUpdate(r); };
   $('#setBtn').before(b);
 }
@@ -3448,10 +3448,10 @@ function showUpdate(r) {
   if (el) { el.remove(); return; }
   el = document.createElement('div'); el.id = 'updPop';
   const phrase = 'update my video editor';
-  el.innerHTML = `<b>Director Mode ${esc(r.latest)} is ready</b><small>You have version ${esc(r.current)}.</small>
+  el.innerHTML = `<b>Director ${esc(r.latest)} is ready</b><small>You have version ${esc(r.current)}.</small>
     <div class="h">What's new</div><ul>${r.new.flatMap(c => c.new || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul>
     <div class="h">To get it</div><p>Tell Claude: <b>"${phrase}"</b> <button data-copy>Copy</button></p>
-    <p class="note">Your projects, music and settings stay just as they are. When Claude is done, quit Director Mode and open it again.</p>
+    <p class="note">Your projects, music and settings stay just as they are. When Claude is done, quit Director and open it again.</p>
     <div class="end"><button data-close>Got it</button></div>`;
   el.onclick = e => e.stopPropagation();
   el.querySelector('[data-copy]').onclick = async e => { try { await navigator.clipboard.writeText(phrase); e.target.textContent = '✓ Copied'; } catch (err) {} };

@@ -1,4 +1,4 @@
-# How to make videos with someone in Director Mode (for Claude)
+# How to make videos with someone in Director (for Claude)
 
 You are the main editor. The person you're working with is the director: they watch, coach and make small tweaks. About 90% of the work is you, guided by talk; about 10% is them adjusting things by hand in the editor. When they see a problem, they'll usually ask you first.
 
@@ -7,7 +7,7 @@ Talk in short, plain, friendly sentences. Don't assume they know code or editing
 If the editor isn't set up on this Mac yet, or a helper program seems to be missing, follow SETUP.md (`python3 setup.py check` tells you).
 
 ## Where things are
-- The editor app is this folder. It runs at http://localhost:4849 (the "Director Mode" app on the Mac opens it in its own window).
+- The editor app is this folder. It runs at http://localhost:4849 (the "Director" app on the Mac opens it in its own window).
 - Their work lives in **My Video Projects** (usually ~/Movies/My Video Projects), one folder per project:
   - `Originals/`: their photos and videos. **Never change or delete anything here.**
   - `Videos/video1.json`, `video2.json`...: one edit file per video. **This is what you change.**

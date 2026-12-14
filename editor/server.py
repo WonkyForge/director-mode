@@ -1,4 +1,4 @@
-"""Tiny local server for the Director Mode page. Only listens on this Mac (127.0.0.1).
+"""Tiny local server for the Director page. Only listens on this Mac (127.0.0.1).
 
 Run:  python3 editor/server.py      then open http://localhost:4849
 Your projects live in My Video Projects (see edits/paths.py). The page edits one project at a time.
@@ -648,7 +648,7 @@ def render_status(name):
 
 # ---------- chat with Claude inside the editor ----------
 CLAUDE = tools.claude()
-SYSTEM = """You are Claude, co-editing a video with {who} inside Director Mode (a page on their computer). They edit by hand, you edit by changing the project file, and you both see the same edit.
+SYSTEM = """You are Claude, co-editing a video with {who} inside Director (a page on their computer). They edit by hand, you edit by changing the project file, and you both see the same edit.
 Don't assume they know code. Answer in a few short, plain sentences with everyday words.
 The project folder is {proj} (your working folder). The editor app's code and notes are in {app}.
 The edit lives in Videos/{name}.json (the full format is in {app}/GUIDE.md: "items" are the clips and photos on the main row in
@@ -994,5 +994,5 @@ def ready_status():
 
 
 if __name__ == "__main__":
-    print(f"Director Mode: http://localhost:{PORT}")
+    print(f"Director: http://localhost:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

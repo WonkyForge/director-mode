@@ -1,6 +1,6 @@
-# Setting up Director Mode (for Claude)
+# Setting up Director (for Claude)
 
-Someone asked you to set up Director Mode on their Mac. Most people doing this are new to Claude Code and not coders. Talk in short, plain, friendly sentences, explain any tech word the first time, and tell them what's happening while you wait. Don't show them commands unless they ask.
+Someone asked you to set up Director on their Mac. Most people doing this are new to Claude Code and not coders. Talk in short, plain, friendly sentences, explain any tech word the first time, and tell them what's happening while you wait. Don't show them commands unless they ask.
 
 ## What it needs
 A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
@@ -12,7 +12,7 @@ A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
 - **A sample video, "Our year (sample)"**, in My Video Projects: 6 free clips and 6 free photos downloaded from Pexels (about 33 MB) and a 30-second video made from them that shows a bit of everything (a title, a map, a circle, snow, sounds). It's made only once; if they delete it, it stays gone. `--skip-sample` leaves it out.
 - **settings.json** and the **My Video Projects** folder (in Movies), where their projects will live.
 - A short **skill** in ~/.claude/skills/director-mode, so Claude in the Code tab knows the editor exists and where it is, in any session later. (Regular Claude chats outside the Code tab don't read it, so don't promise that.)
-- The **Director Mode app** in Applications (its own window and Dock icon).
+- The **Director app** in Applications (its own window and Dock icon).
 
 ## Steps
 1. **Get the editor folder.** If you don't have it yet, put it at `~/Director Mode` unless they want it somewhere else (`git clone <the link they gave you> ~/Director\ Mode`, or download the zip from that GitHub page and unzip it there). If git asks to install "command line developer tools," see step 4. Work from inside that folder from here on. You don't need to read the editor's code first: setup.py does the work, and this page has what you need.
@@ -21,9 +21,9 @@ A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
 4. **Handle anything left.** The last lines start with `ALL SET` or `NEEDS ATTENTION`:
    - **A window asks to install "command line developer tools"** (this can pop up the first time python3 or git runs on a new Mac): tell them to click Install, wait for it to finish (5 to 10 minutes), then run setup again.
    - **Claude Code: needs sign-in.** This is the one step only they can do. Ask them to open the Terminal app (press Command and Space, type Terminal, press Return), type `claude`, press Return, and follow the sign-in in the browser with the same Claude account they use now. When they say it's done, run `python3 setup.py check` to confirm.
-   - **Director Mode app** didn't build: that needs Apple's command line tools (see above). Until then, double-clicking "Open Director Mode.command" in the editor folder works too.
+   - **Director app** didn't build: that needs Apple's command line tools (see above). Until then, double-clicking "Open Director.command" in the editor folder works too.
    - **Anything else:** read the message, fix what you can, and run setup again. Say plainly what went wrong if you can't fix it.
-5. **Open it.** `open -a "Director Mode"` (or `open "Open Director Mode.command"`). Suggest they drag the app to their Dock.
+5. **Open it.** `open -a "Director"` (or `open "Open Director.command"`). Suggest they drag the app to their Dock.
 6. **Show them how to start**, in a few sentences:
    - Put the photos and videos for a video in one folder.
    - Tell Claude about the video (here in the Claude app's Code tab works best, or with the Talk to Claude button in the editor). Claude asks a few questions, brings the folder in, and makes the first draft.
@@ -33,7 +33,7 @@ A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
 
 ## Updating
 When they ask to update the editor (or get the newest version), run `python3 setup.py update`. It saves their own changes to the editor first (as "My changes"), brings in the new version, checks that any new helper programs are there, and ends with one of:
-- `UPDATED`: tell them in a sentence or two what's new (version.json has it in plain words, under the new version number), and to quit and reopen the Director Mode app.
+- `UPDATED`: tell them in a sentence or two what's new (version.json has it in plain words, under the new version number), and to quit and reopen the Director app.
 - `ALL SET`: they already have the newest version.
 - `CLASH`: the update and their own changes changed the same lines, so nothing was changed. Fit them together: run `git merge origin/main` in the editor folder, open each file it names, and keep both the update and what their change was for. If you can't tell what they'd want, ask them in plain words. Then `git add -A && git commit --no-edit` and run `python3 setup.py update` again. If it gets messy, `git merge --abort` puts everything back.
 - `NEEDS ATTENTION`: read the message and help.

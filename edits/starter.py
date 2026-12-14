@@ -75,7 +75,7 @@ def sample_video():
     g = lambda i, what, row, at, off, ln, s=None, **o: {"id": i, "what": what, "row": row, "at": at, "off": off, "len": ln,
                                                        **({"set": s} if s is not None else {}), "by": "claude", **o}
     pieces = [
-        g("g1", "title", "words", "i1", 0.4, 3.0, {"a": "A LOOK BACK AT", "b": "OUR YEAR", "c": "made with Director Mode"},
+        g("g1", "title", "words", "i1", 0.4, 3.0, {"a": "A LOOK BACK AT", "b": "OUR YEAR", "c": "made with Director"},
           moves=[{"what": "pop", "when": "in", "len": 0.6}, {"what": "fadeout", "when": "out", "len": 0.4}]),
         g("g2", "location", "words", "i2", 0.3, 6.4, {"a": "Gulf Shores"}),
         g("g3", "maproute", "over", "i2", 0.2, 3.4, {"from": "Atlanta", "to": "Gulf Shores, AL", "fromLL": [-84.388, 33.749],
@@ -95,7 +95,7 @@ def sample_video():
     total = sum(i.get("dur") or i["out"] - i["in"] for i in items)
     return {
         "name": "video1", "title": "Our year", "version": 1, "notes": "",
-        "brief": {"for": "A sample to show what Director Mode can do", "who": "Anyone trying the editor", "length": "About 30 seconds",
+        "brief": {"for": "A sample to show what Director can do", "who": "Anyone trying the editor", "length": "About 30 seconds",
                   "feel": "Happy and warm", "examples": [],
                   "more": "Made only from the free starter clips, photos and songs. Change anything, or ask Claude to."},
         "music": {"volume": 0.85, "duck": True, "under": 0.3, "clips": [

@@ -1,6 +1,14 @@
 {
-  "version": "2.0",
+  "version": "2.1",
   "changes": [
+    {
+      "version": "2.1",
+      "date": "2026-12-14",
+      "new": [
+        "A new name and look: Director Mode is now just Director, with a new gold clapperboard icon. It's part of The Studio, next to its sister app, Art Director.",
+        "Your projects, music and settings stay just where they are. The old Director Mode app goes to the Trash and the new Director app takes its place."
+      ]
+    },
     {
       "version": "2.0",
       "date": "2026-12-12",

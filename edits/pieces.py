@@ -1,4 +1,4 @@
-"""Director Mode 2.0 pieces: the words and pictures on the Words and Over rows (format-2.0, decided in Stage 0).
+"""Director 2.0 pieces: the words and pictures on the Words and Over rows (format-2.0, decided in Stage 0).
 
 A 2.0 video file keeps one "pieces" list. Each piece remembers the main-row item it starts on ("at") and how far
 into it ("off"), so it moves when that item moves or is trimmed. "start" (seconds from the start of the video) is
