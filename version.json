@@ -1,6 +1,13 @@
 {
-  "version": "2.2.5",
+  "version": "2.2.6",
   "changes": [
+    {
+      "version": "2.2.6",
+      "date": "2026-12-15",
+      "new": [
+        "The website's tour video now has a big play button, so it's easy to see it's a video. Nothing in the editor changed."
+      ]
+    },
     {
       "version": "2.2.5",
       "date": "2026-12-15",

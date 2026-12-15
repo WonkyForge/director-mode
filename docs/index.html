@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Caveat:wght@600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="site.css?v=3">
 </head>
 <body>
 
@@ -113,9 +113,12 @@
       <p class="lead">Real screens from the sample project that comes with it. This is what making a video with Claude looks like.</p>
     </div>
     <figure class="promo">
-      <video controls playsinline preload="none" poster="img/promo-poster.jpg" width="1600" height="900">
-        <source src="img/promo.mp4" type="video/mp4">
-      </video>
+      <div class="vid">
+        <video playsinline preload="none" poster="img/promo-poster.jpg" width="1600" height="900">
+          <source src="img/promo.mp4" type="video/mp4">
+        </video>
+        <button class="play" type="button" aria-label="Play the 80-second tour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17l14-8.5z" fill="currentColor"/></svg><span>Watch the tour</span></button>
+      </div>
       <figcaption>The 80-second tour, with the real app. Sound on.</figcaption>
     </figure>
     <div class="rows">
@@ -300,5 +303,12 @@
   </div>
 </footer>
 
+<script>
+document.querySelectorAll('.promo .vid').forEach(w => {
+  const v = w.querySelector('video'), b = w.querySelector('.play');
+  b.onclick = () => { w.classList.add('on'); v.controls = true; v.play(); };
+  v.addEventListener('ended', () => { w.classList.remove('on'); v.controls = false; v.load(); });
+});
+</script>
 </body>
 </html>

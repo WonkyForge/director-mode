@@ -60,6 +60,14 @@ nav .links .btn{color:var(--on-accent);padding:9px 18px;font-size:15px}
 .promo{margin:48px auto 0;max-width:1040px;text-align:center}
 .promo video{display:block;width:100%;height:auto;border-radius:18px;background:var(--app);box-shadow:0 44px 90px -40px rgba(27,31,59,.55)}
 .promo figcaption{margin-top:14px;font-size:15px;opacity:.7}
+.promo .vid{position:relative}
+.promo .play{position:absolute;left:50%;top:50%;width:132px;height:132px;margin:-66px 0 0 -66px;border:0;border-radius:50%;background:var(--accent);color:var(--on-accent);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 12px rgba(255,255,255,.35),0 24px 50px -16px rgba(0,0,0,.6);transition:transform .2s ease}
+.promo .play:hover{transform:scale(1.08)}
+.promo .play svg{width:52px;height:52px;margin-left:8px}
+.promo .play span{position:absolute;top:150px;white-space:nowrap;font-weight:700;font-size:17px;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+.promo .vid.on .play{display:none}
+@media (max-width:640px){.promo .play{width:88px;height:88px;margin:-44px 0 0 -44px}.promo .play svg{width:36px;height:36px}.promo .play span{display:none}}
 .rows{display:flex;flex-direction:column;gap:100px;margin-top:64px}
 .row{display:grid;grid-template-columns:1.35fr 1fr;gap:56px;align-items:center}
 .row.flip .pic{order:2}
