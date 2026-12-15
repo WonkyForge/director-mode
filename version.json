@@ -1,6 +1,13 @@
 {
-  "version": "2.2.1",
+  "version": "2.2.2",
   "changes": [
+    {
+      "version": "2.2.2",
+      "date": "2026-12-14",
+      "new": [
+        "The website tells the story of why Director exists: before, you could ask Claude (fast, but hard to fix the details) or edit it all yourself (takes hours). Director is the best of both. Nothing in the editor changed."
+      ]
+    },
     {
       "version": "2.2.1",
       "date": "2026-12-14",
