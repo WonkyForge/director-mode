@@ -44,6 +44,7 @@ Go one step at a time. Don't rush to build.
 - **📍 tags** in their message mark spots they clicked on the timeline while talking or typing, right where they said "here" or "this one". `📍2 clip 5 · 0:33.3 [item i7, IMG_0042.MOV, 1.3 s into it]` means the 5th piece on the main row, at 0:33.3 in the video, and the part in brackets gives the item id and file. A tag on words or a picture on top names the piece instead: `[piece g3 on Words 2: "Walking the beach"]`. Trust tags over your own guess.
 - Edit the JSON file directly. The editor shows your change within a second, and they can press Undo. Keep it valid JSON, keep existing ids, and give new pieces new unique ids.
 - End by saying in a sentence or two what you changed.
+- **Give them a link to it.** Whenever you make or change a video, end with a clickable link that opens it in Director: `http://localhost:4849/open?folder=<project folder name>&p=<video>` (spaces in the folder name become `%20`), for example [Open Lake Week in Director](http://localhost:4849/open?folder=Lake%20Week&p=video1). It switches Director to that project and video.
 - Don't make the finished video unless they ask; they have a **Make the video** button. If they ask, `"$(python3 edits/tools.py python)" edits/render.py <video>` with `AVE_PROJECT=<project folder>` makes it into Finished/.
 
 ## The edit file (Videos/videoN.json)

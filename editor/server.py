@@ -199,6 +199,23 @@ class H(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         p = unquote(u.path)
         try:
+            if p == "/open":  # a link that opens a project (and a video in it): /open?folder=<project folder>&p=<video>
+                folder = q.get("folder", [""])[0]
+                video = q.get("p", [""])[0]
+                match = [x for x in paths.all_projects() if x.name == folder]
+                if not match or (video and not re.fullmatch(r"[\w-]+", video)):
+                    return self.send_error(404, "That project isn't in My Video Projects.")
+                if PROJ is None or match[0].root != PROJ.root:
+                    if any(r["proc"].poll() is None for r in RENDERS.values()):
+                        return self.send_error(409, "A video is still being made. Try the link again when it's done.")
+                    with lock:
+                        use(match[0])
+                    if PROJ.status == "archived":
+                        start_ready()
+                self.send_response(302)
+                self.send_header("Location", "/" + ("?p=" + video if video else ""))
+                self.end_headers()
+                return
             if p in ("/", "/index.html"):
                 return self.send_file(EDITOR / "index.html")
             if p in ("/app.js", "/style.css", "/favicon.svg", "/titles.js", "/engine.js", "/cover-blank.svg", "/credits.html"):
