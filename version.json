@@ -1,6 +1,13 @@
 {
-  "version": "2.2.2",
+  "version": "2.2.3",
   "changes": [
+    {
+      "version": "2.2.3",
+      "date": "2026-12-14",
+      "new": [
+        "Director's website has a shorter address to match its name: director.wonkyforge.com. The old address still works and takes you there. Nothing in the editor changed."
+      ]
+    },
     {
       "version": "2.2.2",
       "date": "2026-12-14",

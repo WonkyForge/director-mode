@@ -15,7 +15,7 @@ You're the director and Claude is the editor. Most of the work is talking. The r
 You don't need to know how to code. Your Claude does the setup for you.
 
 ## Set it up
-The easy way: go to [directormode.wonkyforge.com](https://directormode.wonkyforge.com), click **Get it free**, and drop the file it downloads into the Claude app's **Code** tab. Or do it by hand:
+The easy way: go to [director.wonkyforge.com](https://director.wonkyforge.com), click **Get it free**, and drop the file it downloads into the Claude app's **Code** tab. Or do it by hand:
 
 1. Open the Claude desktop app and click the **Code** tab.
 2. Start a new session in your home folder (the one with your name).
