@@ -1,6 +1,13 @@
 {
-  "version": "2.2.3",
+  "version": "2.2.4",
   "changes": [
+    {
+      "version": "2.2.4",
+      "date": "2026-12-14",
+      "new": [
+        "A fresh look for the website's before-and-after section, with the Director icon. Nothing in the editor changed."
+      ]
+    },
     {
       "version": "2.2.3",
       "date": "2026-12-14",
