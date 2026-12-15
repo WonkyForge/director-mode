@@ -1,6 +1,14 @@
 {
-  "version": "2.2.4",
+  "version": "2.2.5",
   "changes": [
+    {
+      "version": "2.2.5",
+      "date": "2026-12-15",
+      "new": [
+        "When Claude makes or changes a video, it now ends with a link you can click to open that video in Director.",
+        "The website has a new 80-second tour video showing the real app at work."
+      ]
+    },
     {
       "version": "2.2.4",
       "date": "2026-12-14",
