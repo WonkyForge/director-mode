@@ -189,3 +189,19 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .getsteps p{margin-top:8px;color:var(--soft);font-size:17px}
 .fileicon{display:inline-flex;align-items:center;gap:8px;background:var(--soft-bg);border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-weight:600;font-size:15px;margin-top:12px}
 @media (max-width:900px){.getsteps{grid-template-columns:1fr}}
+
+/* Before and after: the two old ways, and the new way (Dec 2026) */
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:50px;text-align:left}
+.choice{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:30px}
+.choice .way{font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+.choice h3{margin-top:8px;font-size:24px}
+.choice p{margin-top:10px;color:var(--soft);font-size:17px}
+.choice .pc{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.choice .pc span{font-size:15px;font-weight:700;padding:5px 13px;border-radius:999px}
+.choice .pc .good{background:#E6F4EA;color:#1F6B3A}
+.choice .pc .bad{background:#FCEBE8;color:#A3352B}
+.choice.now{grid-column:1/-1;background:var(--accent-pale);border:2px solid var(--accent);padding:36px}
+.choice.now .way{color:var(--accent-deep)}
+.choice.now h3{font-size:30px}
+.choice.now p{color:var(--ink);font-size:19px;max-width:60ch}
+@media (max-width:900px){.choices{grid-template-columns:1fr}.choice.now{padding:28px}}
