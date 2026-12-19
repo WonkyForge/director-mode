@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storyboard</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+/* The storyboard page: the shot list a person reads, changes and OKs before a video is built.
+   Three looks share one page (the Look switch at the top): Board (pinned frames on paper), Script (a typed page),
+   Strip (a dark film strip where a longer shot is a wider frame). Only fonts that come with every Mac. */
+:root { --paper: #efe9dc; --ink: #1d1b18; --soft: #6d665a; --line: #1d1b18; --mark: #c8371f; --card: #fbf8f1;
+  --head: "Avenir Next Condensed", "Arial Narrow", sans-serif; --text: "Iowan Old Style", Palatino, Georgia, serif; }
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body { margin: 0; color: var(--ink); font: 17px/1.45 var(--text); padding: 0 28px 120px; }
+button, input, textarea { font: inherit; color: inherit; }
+header.top { display: flex; align-items: flex-end; gap: 24px; padding: 30px 0 14px; border-bottom: 3px solid var(--line); }
+header.top h1 { font: 800 64px/0.9 var(--head); letter-spacing: -1px; margin: 0; text-transform: uppercase; }
+header.top .proj { font: 600 15px var(--head); letter-spacing: 2px; text-transform: uppercase; color: var(--soft); margin-bottom: 6px; }
+header.top .grow { flex: 1; }
+.looks { display: flex; border: 2px solid var(--line); }
+.looks button { background: none; border: 0; padding: 6px 14px; font: 600 15px var(--head); letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+.looks button + button { border-left: 2px solid var(--line); }
+.looks button.on { background: var(--ink); color: var(--paper); }
+.how { max-width: 720px; margin: 16px 0 0; font-size: 18px; }
+.how b { background: var(--ink); color: var(--paper); padding: 0 6px; font-weight: 600; }
+.empty { margin: 80px 0; font-size: 22px; max-width: 600px; }
+
+section.board { margin-top: 56px; scroll-margin-top: 20px; }
+.bhead { display: grid; grid-template-columns: 1fr auto; gap: 8px 30px; align-items: start; }
+.bhead h2 { font: 800 42px/1 var(--head); margin: 0; text-transform: uppercase; }
+.bhead .why { grid-column: 1; max-width: 700px; margin: 0; }
+.stamp { grid-row: 1 / span 2; grid-column: 2; font: 800 22px var(--head); letter-spacing: 3px; text-transform: uppercase; border: 3px solid currentColor; padding: 4px 14px; transform: rotate(-4deg); color: var(--soft); align-self: center; }
+.board.ok .stamp { color: #1f7a3d; }
+.board.skip .stamp { color: var(--mark); }
+.board.skip .shots, .board.skip .facts, .board.skip .music { opacity: 0.35; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 14px 0 0; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 600 16px var(--head); letter-spacing: 1px; text-transform: uppercase; }
+.facts span b { font-size: 22px; font-weight: 800; }
+.music { margin: 12px 0 0; max-width: 820px; font-size: 16px; }
+.music .credit { margin-top: 6px; padding: 8px 12px; border: 2px dashed var(--line); font-family: Menlo, monospace; font-size: 13px; white-space: pre-wrap; }
+.music .lbl, .lbl { font: 600 13px var(--head); letter-spacing: 2px; text-transform: uppercase; color: var(--soft); }
+.changes { margin: 12px 0 0; padding: 0 0 0 18px; font-size: 15px; color: var(--mark); }
+
+ol.shots { list-style: none; padding: 0; margin: 26px 0 0; display: grid; gap: 34px 26px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.board.tall ol.shots { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+li.shot { position: relative; background: var(--card); border: 2px solid var(--line); padding: 10px 10px 8px; display: flex; flex-direction: column; }
+li.shot:nth-child(3n+1) { transform: rotate(-0.5deg); }
+li.shot:nth-child(3n) { transform: rotate(0.4deg); }
+li.shot:focus-within { transform: none; outline: 3px solid var(--mark); outline-offset: 2px; }
+.num { position: absolute; top: -18px; left: -12px; font: 800 40px/1 var(--head); background: var(--ink); color: var(--paper); min-width: 44px; text-align: center; padding: 2px 8px 4px; z-index: 1; }
+.pic { background: #cfc8b8; overflow: hidden; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; }
+.board.tall .pic { aspect-ratio: 9 / 16; }
+.board.square .pic { aspect-ratio: 1; }
+.pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pic .none { font: 600 13px var(--head); letter-spacing: 2px; text-transform: uppercase; color: var(--soft); padding: 10px; text-align: center; }
+.len { display: flex; align-items: baseline; gap: 6px; margin: 8px 0 2px; font: 800 26px/1 var(--head); }
+.len input { width: 3.2em; border: 0; border-bottom: 2px solid var(--line); background: none; font: inherit; padding: 0; text-align: right; }
+.len small { font: 600 14px var(--head); letter-spacing: 1px; text-transform: uppercase; color: var(--soft); }
+.len .at { margin-left: auto; white-space: nowrap; font: 600 13px var(--head); color: var(--soft); letter-spacing: 1px; }
+[contenteditable] { outline: none; min-height: 1.4em; border-bottom: 1px dotted transparent; }
+[contenteditable]:hover, [contenteditable]:focus { border-bottom-color: var(--soft); }
+[contenteditable]:empty::before { content: attr(data-ph); color: #a39b8c; }
+.see { font-weight: 600; margin-top: 4px; }
+.hear { font-style: italic; margin-top: 6px; font-size: 16px; }
+.hear:not(:empty)::before { content: "\201C"; }
+.hear:not(:empty)::after { content: "\201D"; }
+li.shot:not(:hover):not(:focus-within) .words:empty, li.shot:not(:hover):not(:focus-within) .hear:empty { display: none; }
+.words { margin-top: 6px; font: 600 15px var(--head); letter-spacing: 1px; text-transform: uppercase; }
+.tools { display: flex; gap: 4px; margin-top: auto; padding-top: 10px; opacity: 0; }
+li.shot:hover .tools, li.shot:focus-within .tools { opacity: 1; }
+.tools button, .add { background: none; border: 1px solid var(--line); padding: 1px 9px; font: 600 13px var(--head); letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+.tools button:hover, .add:hover { background: var(--ink); color: var(--paper); }
+.tools .rm { margin-left: auto; }
+.add { margin-top: 20px; padding: 5px 14px; font-size: 15px; }
+.foot { margin-top: 26px; display: grid; grid-template-columns: minmax(260px, 560px) auto; gap: 14px 30px; align-items: end; justify-content: start; }
+.foot textarea { width: 100%; min-height: 70px; background: var(--card); border: 2px solid var(--line); padding: 8px 10px; resize: vertical; }
+.go { display: flex; gap: 10px; flex-wrap: wrap; }
+.go button { border: 3px solid var(--line); background: none; font: 800 22px var(--head); letter-spacing: 1px; text-transform: uppercase; padding: 8px 20px; cursor: pointer; }
+.go .okb { background: var(--ink); color: var(--paper); }
+.go .okb:hover { background: #1f7a3d; border-color: #1f7a3d; }
+.go .skipb { font-size: 16px; font-weight: 600; border-width: 2px; }
+.after { grid-column: 1 / -1; font-size: 18px; max-width: 640px; }
+.after q { font-style: normal; background: var(--ink); color: var(--paper); padding: 1px 8px; quotes: none; }
+.saved { position: fixed; right: 18px; bottom: 14px; font: 600 13px var(--head); letter-spacing: 2px; text-transform: uppercase; color: var(--soft); }
+
+/* Look 2, Script: one typed page, read top to bottom. Small pictures, the words lead. */
+.script { --paper: #ffffff; --card: #ffffff; --head: "American Typewriter", "Courier New", monospace; --text: "Courier New", Courier, monospace; --mark: #1a44c2; }
+.script body { max-width: 900px; margin: 0 auto; font-size: 16px; }
+.script header.top h1 { font-size: 44px; letter-spacing: 0; }
+.script ol.shots, .script .board.tall ol.shots { display: block; }
+.script li.shot { transform: none; border: 0; border-top: 1px solid var(--line); padding: 16px 0 12px 64px; display: grid; grid-template-columns: 1fr 110px; column-gap: 22px; }
+.script .num { top: 14px; left: 0; background: none; color: var(--ink); font-size: 34px; padding: 0; text-align: left; }
+.script .pic { grid-column: 2; grid-row: 1 / span 5; align-self: start; }
+.script .len, .script .see, .script .hear, .script .words, .script .tools { grid-column: 1; }
+.script .len { margin-top: 0; font-size: 18px; }
+.script .hear { padding-left: 2.5em; font-style: normal; }
+.script .stamp { transform: none; }
+
+/* Look 3, Strip: a dark film strip. A longer shot is a wider frame, so you see the pace at a glance. */
+.strip { --paper: #151412; --ink: #f1ede4; --soft: #9a927f; --line: #f1ede4; --card: #23211d; --mark: #ffd23f; --head: Futura, "Avenir Next Condensed", sans-serif; --text: "Avenir Next", "Helvetica Neue", sans-serif; }
+.strip header.top h1 { letter-spacing: 2px; font-weight: 700; font-size: 52px; }
+.strip .looks button.on, .strip .num, .strip .go .okb { color: #151412; }
+.strip ol.shots, .strip .board.tall ol.shots { display: flex; gap: 6px; overflow-x: auto; padding: 26px 4px 18px; border-top: 10px dashed #3a372f; border-bottom: 10px dashed #3a372f; }
+.strip li.shot { transform: none; flex: 0 0 calc(150px + var(--secs) * 22px); border: 0; }
+.strip .board.tall li.shot { flex-basis: calc(170px + var(--secs) * 9px); }
+.strip .num { background: var(--mark); top: -14px; left: 6px; font-size: 26px; min-width: 34px; }
+.strip .pic { background: #000; }
+.strip .hear { color: var(--mark); }
+.strip .stamp { transform: none; }
+.strip .tools { opacity: 1; }
+
+@media (max-width: 700px) { body { padding: 0 14px 100px; } header.top { flex-wrap: wrap; } header.top h1 { font-size: 44px; } .bhead { grid-template-columns: 1fr; } .stamp { grid-row: auto; grid-column: 1; justify-self: start; } .foot { grid-template-columns: 1fr; } }
+@media print { .looks, .tools, .add, .go, .saved { display: none; } li.shot { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div><div class="proj" id="proj"></div><h1>Storyboard</h1></div>
+  <span class="grow"></span>
+  <div class="looks" id="looks" title="Three ways to look at the same storyboard">
+    <button data-look="board">Board</button><button data-look="script">Script</button><button data-look="strip">Strip</button>
+  </div>
+</header>
+<p class="how">This is the plan, shot by shot, before anything is built. Click any words or number to change them. When it's right, click <b>OK, build it</b>, then tell Claude.</p>
+<main id="main"></main>
+<div class="saved" id="saved"></div>
+<script>
+const Q = new URLSearchParams(location.search);
+const FOLDER = Q.get('folder') || '';
+const API = '/api/storyboard' + (FOLDER ? '?folder=' + encodeURIComponent(FOLDER) : '');
+const $ = (s, el) => (el || document).querySelector(s);
+let BOARDS = [], stamp = '', timers = {}, firstDraw = true;
+const pending = new Set();  // storyboards with a change still on its way to the file
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function clock(t) { t = +t || 0; return t >= 60 ? Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0') : (Math.round(t * 10) / 10) + ' s'; }
+const total = b => b.shots.reduce((a, s) => a + (+s.secs || 0), 0);
+const WORD = {draft: 'Draft', ok: "OK'd", skip: 'Not this one'};
+
+// The Look switch is remembered on this Mac.
+function setLook(l) {
+  document.documentElement.className = l === 'board' ? '' : l;
+  document.querySelectorAll('#looks button').forEach(b => b.classList.toggle('on', b.dataset.look === l));
+  try { localStorage.setItem('storyboardLook', l); } catch (e) {}
+}
+$('#looks').onclick = e => { if (e.target.dataset.look) setLook(e.target.dataset.look); };
+setLook((() => { try { return localStorage.getItem('storyboardLook'); } catch (e) { return ''; } })() || 'board');
+
+function save(b, now) {
+  clearTimeout(timers[b.name]);
+  $('#saved').textContent = 'Saving';
+  pending.add(b.name);
+  timers[b.name] = setTimeout(async () => {
+    try {
+      const r = await fetch(API + (FOLDER ? '&' : '?') + 'name=' + encodeURIComponent(b.name), {method: 'POST', body: JSON.stringify(b)});
+      const d = await r.json();
+      if (d.ok) { Object.assign(b, d.board); stamp = stampOf(BOARDS); $('#saved').textContent = 'Saved'; if (now) draw(); }
+      else $('#saved').textContent = "Couldn't save";
+    } catch (e) { $('#saved').textContent = "Couldn't save. Is Director open?"; }
+    pending.delete(b.name);
+  }, now ? 0 : 600);
+}
+const stampOf = bs => bs.map(b => b.name + b.changed + b.status).join('|');
+
+function editable(cls, ph, obj, key, b) {
+  const e = el('div', cls, obj[key] || '');
+  e.contentEditable = 'plaintext-only'; if (e.contentEditable !== 'plaintext-only') e.contentEditable = 'true';
+  e.dataset.ph = ph; e.spellcheck = true;
+  e.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); e.blur(); } });
+  e.addEventListener('blur', () => {
+    const v = e.textContent.trim();
+    if (v === (obj[key] || '')) return;
+    obj[key] = v; if (!v) e.textContent = '';
+    touched(b);
+  });
+  return e;
+}
+// Any change to the shots turns an OK back into a draft: the OK was for the old plan.
+function touched(b) { if (b.status === 'ok') { b.status = 'draft'; save(b, true); } else save(b); refreshFacts(b); }
+function refreshFacts(b) {
+  const s = document.getElementById('b-' + b.name); if (!s) return;
+  $('.f-n', s).textContent = b.shots.length; $('.f-t', s).textContent = clock(total(b));
+}
+
+function shotEl(b, s, i) {
+  const li = el('li', 'shot'); li.style.setProperty('--secs', Math.min(30, +s.secs || 1));
+  li.append(el('div', 'num', i + 1));
+  const pic = el('div', 'pic');
+  if (s.src) {
+    const im = new Image(); im.loading = 'lazy'; im.alt = '';
+    im.src = '/api/storyboard-frame?' + (FOLDER ? 'folder=' + encodeURIComponent(FOLDER) + '&' : '') + 'src=' + encodeURIComponent(s.src) + '&t=' + ((s.in || 0) + Math.min(1, (+s.secs || 1) / 3)).toFixed(2);
+    if (s.focus) im.style.objectPosition = (s.focus.x * 100) + '% ' + (s.focus.y * 100) + '%';
+    im.onerror = () => { pic.textContent = ''; pic.append(el('span', 'none', 'No picture yet')); };
+    pic.append(im);
+  } else pic.append(el('span', 'none', 'Words or graphics'));
+  li.append(pic);
+  const len = el('div', 'len'), inp = el('input');
+  inp.type = 'number'; inp.min = 0.5; inp.step = 0.5; inp.value = s.secs; inp.title = 'How long this shot is on screen, in seconds';
+  inp.onchange = () => { const v = Math.max(0.1, +inp.value || s.secs); if (v === s.secs) return; s.secs = v; inp.value = v; li.style.setProperty('--secs', Math.min(30, v)); touched(b); };
+  len.append(inp, el('small', '', 'seconds'));
+  if (s.src && s.in != null) len.append(el('span', 'at', 'at ' + Math.floor(s.in / 60) + ':' + String(Math.floor(s.in % 60)).padStart(2, '0')));
+  li.append(len, editable('see', 'What you see', s, 'see', b), editable('hear', 'What you hear', s, 'hear', b), editable('words', 'Words on screen', s, 'words', b));
+  const t = el('div', 'tools');
+  const mv = (label, title, fn) => { const x = el('button', '', label); x.title = title; x.onclick = () => { fn(); b.shots.forEach((q, n) => q.n = n + 1); if (b.status === 'ok') b.status = 'draft'; save(b); draw(); }; return x; };
+  if (i > 0) t.append(mv('Earlier', 'Move this shot earlier', () => b.shots.splice(i - 1, 0, b.shots.splice(i, 1)[0])));
+  if (i < b.shots.length - 1) t.append(mv('Later', 'Move this shot later', () => b.shots.splice(i + 1, 0, b.shots.splice(i, 1)[0])));
+  const rm = mv('Remove', 'Take this shot out', () => b.shots.splice(i, 1)); rm.className = 'rm'; t.append(rm);
+  li.append(t);
+  return li;
+}
+
+function boardEl(b) {
+  const s = el('section', 'board ' + b.shape + ' ' + b.status); s.id = 'b-' + b.name;
+  const h = el('div', 'bhead');
+  h.append(el('h2', '', b.title || b.name), el('div', 'stamp', WORD[b.status] || 'Draft'));
+  if (b.why) h.append(el('p', 'why', b.why));
+  s.append(h);
+  const f = el('div', 'facts');
+  const fact = (cls, val, word) => { const x = el('span'); const v = el('b', cls, val); x.append(v, ' ' + word); return x; };
+  f.append(fact('f-n', b.shots.length, 'shots'), fact('f-t', clock(total(b)), 'in all'));
+  if (b.target) f.append(el('span', '', 'Aim: ' + b.target));
+  f.append(el('span', '', {wide: 'Wide (16:9)', tall: 'Tall, for phones (9:16)', square: 'Square'}[b.shape]));
+  if (b.captions) f.append(el('span', '', 'Captions: ' + b.captions));
+  s.append(f);
+  const m = b.music || {};
+  if (m.song || m.why) {
+    const mu = el('div', 'music');
+    mu.append(el('div', 'lbl', 'Music'));
+    mu.append(el('div', '', (m.song ? m.song.split('/').pop().replace(/\.\w+$/, '') + (m.why ? '. ' : '') : '') + (m.why || '')));
+    const terms = [m.license, m.claim_risk && 'YouTube claim risk: ' + m.claim_risk, m.checked && 'terms checked ' + m.checked].filter(Boolean).join(' · ');
+    if (terms) mu.append(el('div', '', terms));
+    if (m.credit) { mu.append(el('div', 'lbl', 'Goes in the video description')); mu.append(el('div', 'credit', m.credit)); }
+    else if (m.song) mu.append(el('div', '', 'No credit needed.'));
+    s.append(mu);
+  }
+  if ((b.changes || []).length) { const ul = el('ul', 'changes'); b.changes.forEach(c => ul.append(el('li', '', c))); s.append(ul); }
+  const ol = el('ol', 'shots');
+  b.shots.forEach((sh, i) => ol.append(shotEl(b, sh, i)));
+  s.append(ol);
+  const add = el('button', 'add', 'Add a shot');
+  add.onclick = () => { b.shots.push({n: b.shots.length + 1, see: '', hear: '', words: '', src: '', secs: 3, _new: true}); draw(); const last = s.id && document.querySelector('#' + CSS.escape(s.id) + ' li.shot:last-child .see'); if (last) last.focus(); };
+  s.append(add);
+  const foot = el('div', 'foot'), nb = el('div');
+  nb.append(el('div', 'lbl', 'Anything else for Claude'));
+  const ta = el('textarea'); ta.value = b.note || ''; ta.placeholder = 'Like: start with the pizza line. Slower at the end.';
+  ta.onchange = () => { b.note = ta.value.trim(); save(b); };
+  nb.append(ta);
+  const go = el('div', 'go');
+  const okb = el('button', 'okb', b.status === 'ok' ? "OK'd" : 'OK, build it');
+  okb.onclick = () => { b.status = 'ok'; save(b, true); };
+  const skb = el('button', 'skipb', b.status === 'skip' ? 'Bring it back' : 'Not this one');
+  skb.onclick = () => { b.status = b.status === 'skip' ? 'draft' : 'skip'; save(b, true); };
+  go.append(okb, skb);
+  foot.append(nb, go);
+  if (b.status === 'ok') { const a = el('p', 'after'); a.append("You OK'd this one. Now tell Claude: ", el('q', '', 'The storyboard is OK, build it.'), ' Changing a shot here turns it back into a draft.'); foot.append(a); }
+  s.append(foot);
+  return s;
+}
+
+function draw() {
+  const main = $('#main'), y = scrollY;
+  main.textContent = '';
+  if (!BOARDS.length) main.append(el('p', 'empty', 'No storyboard here yet. Ask Claude for a video, and the shot list will show up on this page before anything is built.'));
+  BOARDS.forEach(b => main.append(boardEl(b)));
+  if (firstDraw && Q.get('p')) { const t = document.getElementById('b-' + Q.get('p')); if (t) t.scrollIntoView(); }
+  else scrollTo(0, y);
+  firstDraw = false;
+}
+
+async function load(force) {
+  // Claude may rewrite a storyboard while the page is open: pick it up, but never while the person is typing.
+  if (pending.size || (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest('li.shot, .foot'))) return;
+  try {
+    const d = await (await fetch(API)).json();
+    $('#proj').textContent = d.project || '';
+    document.title = 'Storyboard: ' + (d.project || '');
+    const st = stampOf(d.boards);
+    if (!force && st === stamp) return;
+    BOARDS = d.boards; stamp = st; draw();
+  } catch (e) { if (force) $('#main').textContent = "Director isn't answering. Open the Director app and reload this page."; }
+}
+load(true);
+setInterval(load, 4000);
+</script>
+</body>
+</html>

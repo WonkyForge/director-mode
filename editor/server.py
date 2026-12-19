@@ -14,7 +14,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 lock = threading.Lock()
 sys.path.insert(0, str(ROOT / "edits"))
 import settings as S  # your name and music folder (settings.json)
-import paths, archive, tools, space, pieces
+import paths, archive, tools, space, pieces, storyboard
 import build as B
 PORT = S.PORT  # 4849, or AVE_PORT for tests
 
@@ -216,6 +216,20 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Location", "/" + ("?p=" + video if video else ""))
                 self.end_headers()
                 return
+            if p == "/storyboard":  # the shot list a person reads and OKs before a video is built (edits/storyboard.py)
+                return self.send_file(EDITOR / "storyboard.html")
+            if p == "/api/storyboard":  # every storyboard in a project (the open one unless "folder" names another)
+                sp = storyboard_project(q)
+                if sp is None:
+                    return self.send_error(404, "That project isn't in My Video Projects.")
+                boards = [b for b in (storyboard.load(sp, n) for n in storyboard.names(sp)) if b]
+                for b in boards:
+                    b["changes"] = storyboard.changes(b)
+                return self.send_json({"project": sp.name, "boards": boards})
+            if p == "/api/storyboard-frame":  # a small picture of one moment, for a shot on the storyboard page
+                sp = storyboard_project(q)
+                pic = sp and storyboard.frame(sp, q.get("src", [""])[0], float(q.get("t", ["0"])[0] or 0))
+                return self.send_file(pic) if pic else self.send_error(404)
             if p in ("/", "/index.html"):
                 return self.send_file(EDITOR / "index.html")
             if p in ("/app.js", "/style.css", "/favicon.svg", "/titles.js", "/engine.js", "/cover-blank.svg", "/credits.html"):
@@ -335,7 +349,16 @@ class H(BaseHTTPRequestHandler):
             out = pathlib.Path.home() / "Library/Logs/director-mode-playback.json"
             out.write_bytes(self.rfile.read(n))
             return self.send_json({"ok": True})
-        if u.path == "/api/open-project":  # switch to another project
+        if u.path == "/api/storyboard":  # the person changed a storyboard on its page, or OK'd it
+            sp = storyboard_project(q)
+            name = q.get("name", [""])[0]
+            if sp is None or not storyboard.NAME.fullmatch(name) or storyboard.load(sp, name) is None:
+                return self.send_error(404)
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            with lock:
+                saved = storyboard.save(sp, name, data, by="you")
+            saved["changes"] = storyboard.changes(saved)
+            return self.send_json({"ok": True, "board": saved})
             folder = q.get("folder", [""])[0]
             match = [x for x in paths.all_projects() if x.name == folder]
             if not match:
@@ -691,6 +714,13 @@ To hear songs (you can't hear audio yourself), run exactly this, on its own: pyt
 on one song (its flow over time, big moment and ending). Pick and place music from these notes, not from file names.
 To add captions that follow the voice, run exactly this, on its own: python3 "{app}/edits/words.py" captions {name} <item id or all> [style]
 (styles: capbox, capkaraoke, capbouncy, cappop, caphl, cappill, capemoji). It times every word to the voice.
+The storyboard step in GUIDE.md ("Storyboard first") isn't used in this box yet: here, when they say start, build the first draft
+right away. Only if they ask for a storyboard or a shot list, make one the GUIDE.md way. Its commands, each run exactly like this,
+on its own: python3 "{app}/edits/storyboard.py" check {name} (after you write the file; it prints the link to give them),
+python3 "{app}/edits/storyboard.py" status {name} (is it OK'd, and what did they change).
+To put the cuts on the beat of the music, run exactly this, on its own: python3 "{app}/edits/beats.py" {name} --snap
+(leave out --snap to only look; --every 2 uses the strong beats). It leaves clips with talking whole.
+Music is real recorded, free-to-use songs only, never made in code; GUIDE.md, "Music rules", says how to check a song's terms.
 Maps (maproute, mapflight, mappin) need only place names in from and to; the editor finds the spots. To check one, run exactly
 this, on its own: python3 "{app}/edits/places.py" "<place>"
 Never change or delete files in Originals/. Don't make the finished video (they have a Make the video button).
@@ -708,6 +738,15 @@ def song_feel():
         return {name: listen.short(n, base) for name, n in notes.items() if "feel" in n}
     except Exception:  # noqa: BLE001  (no notes yet, or a half-written file: just show no descriptions)
         return {}
+
+
+def storyboard_project(q):
+    """The project a storyboard link is about: the one named in "folder", or the one that's open. Opening a
+    storyboard never switches the project that's open in the editor."""
+    folder = q.get("folder", [""])[0]
+    if not folder:
+        return PROJ
+    return next((x for x in paths.all_projects() if x.name == folder), None)
 
 
 def song_beats(name):
@@ -856,7 +895,9 @@ def chat_with_claude(name, message, context, warm_only=False):
             f"Bash(python3 \"{ROOT / 'edits' / 'look.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'look.py'}:*)",
             f"Bash(python3 \"{ROOT / 'edits' / 'listen.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'listen.py'}:*)",
             f"Bash(python3 \"{ROOT / 'edits' / 'words.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'words.py'}:*)",
-            f"Bash(python3 \"{ROOT / 'edits' / 'places.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'places.py'}:*)"]
+            f"Bash(python3 \"{ROOT / 'edits' / 'places.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'places.py'}:*)",
+            f"Bash(python3 \"{ROOT / 'edits' / 'storyboard.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'storyboard.py'}:*)",
+            f"Bash(python3 \"{ROOT / 'edits' / 'beats.py'}\":*)", f"Bash(python3 {ROOT / 'edits' / 'beats.py'}:*)"]
 
     # Speed (2026-12-02): skip add-ons and connectors for these runs. With them a
     # one-word answer took about 36 s (session-dots reads 11,000+ status files at every step); without, about 3 s.
