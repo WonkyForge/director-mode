@@ -15,7 +15,13 @@
 html { background: var(--paper); }
 body { margin: 0; color: var(--ink); font: 17px/1.45 var(--text); padding: 0 28px 120px; }
 button, input, textarea { font: inherit; color: inherit; }
-header.top { display: flex; align-items: flex-end; gap: 24px; padding: 30px 0 14px; border-bottom: 3px solid var(--line); }
+/* The way out, always in sight: the app's own window has no back button. */
+nav.back { position: sticky; top: 0; z-index: 5; margin: 0 -28px; padding: 9px 28px; background: var(--paper); border-bottom: 2px solid var(--line); }
+nav.back a { font: 800 16px var(--head); letter-spacing: 1px; text-transform: uppercase; color: var(--ink); text-decoration: none; border: 2px solid var(--line); padding: 3px 12px; display: inline-block; }
+nav.back a:hover, nav.back a:focus-visible { background: var(--ink); color: var(--paper); }
+.strip nav.back a:hover, .strip nav.back a:focus-visible { color: #151412; }
+.empty a { color: var(--ink); }
+header.top { display: flex; align-items: flex-end; gap: 24px; padding: 24px 0 14px; border-bottom: 3px solid var(--line); }
 header.top h1 { font: 800 64px/0.9 var(--head); letter-spacing: -1px; margin: 0; text-transform: uppercase; }
 header.top .proj { font: 600 15px var(--head); letter-spacing: 2px; text-transform: uppercase; color: var(--soft); margin-bottom: 6px; }
 header.top .grow { flex: 1; }
@@ -110,11 +116,12 @@ li.shot:hover .tools, li.shot:focus-within .tools { opacity: 1; }
 .strip .stamp { transform: none; }
 .strip .tools { opacity: 1; }
 
-@media (max-width: 700px) { body { padding: 0 14px 100px; } header.top { flex-wrap: wrap; } header.top h1 { font-size: 44px; } .bhead { grid-template-columns: 1fr; } .stamp { grid-row: auto; grid-column: 1; justify-self: start; } .foot { grid-template-columns: 1fr; } }
-@media print { .looks, .tools, .add, .go, .saved { display: none; } li.shot { break-inside: avoid; } }
+@media (max-width: 700px) { body { padding: 0 14px 100px; } nav.back { margin: 0 -14px; padding: 8px 14px; } header.top { flex-wrap: wrap; } header.top h1 { font-size: 44px; } .bhead { grid-template-columns: 1fr; } .stamp { grid-row: auto; grid-column: 1; justify-self: start; } .foot { grid-template-columns: 1fr; } }
+@media print { nav.back, .looks, .tools, .add, .go, .saved { display: none; } li.shot { break-inside: avoid; } }
 </style>
 </head>
 <body>
+<nav class="back"><a id="back" href="/" title="Leave the storyboard and go back to the editor">&lsaquo; Back to the editor</a></nav>
 <header class="top">
   <div><div class="proj" id="proj"></div><h1>Storyboard</h1></div>
   <span class="grow"></span>
@@ -122,7 +129,7 @@ li.shot:hover .tools, li.shot:focus-within .tools { opacity: 1; }
     <button data-look="board">Board</button><button data-look="script">Script</button><button data-look="strip">Strip</button>
   </div>
 </header>
-<p class="how">This is the plan, shot by shot, before anything is built. Click any words or number to change them. When it's right, click <b>OK, build it</b>, then tell Claude.</p>
+<p class="how" id="how">This is the plan, shot by shot, before anything is built. Click any words or number to change them. When it's right, click <b>OK, build it</b>, then tell Claude.</p>
 <main id="main"></main>
 <div class="saved" id="saved"></div>
 <script>
@@ -258,10 +265,27 @@ function boardEl(b) {
   return s;
 }
 
+// The way back: the editor, on this storyboard's project. It opens the video the person came from ("from"), or the
+// video this storyboard is for, when that video is really in the project; if not, the project's first video.
+function setBack(d) {
+  const vids = (d && d.videos) || [], want = [Q.get('from'), Q.get('p')].find(v => v && vids.includes(v));
+  const folder = (d && d.folder) || '';
+  // A project with no video yet has no editor screen to open, so Back goes to Director as it is now.
+  $('#back').href = folder && vids.length ? '/open?folder=' + encodeURIComponent(folder) + (want ? '&p=' + want : '') : '/' + (want ? '?p=' + want : '');
+  $('#back').textContent = '\u2039 Back to ' + (folder && vids.length ? 'the editor' : 'Director');
+}
+function emptyNote(words) {
+  const p = el('p', 'empty', words + ' '), a = el('a', '', $('#back').textContent.replace('\u2039 ', ''));
+  a.href = $('#back').href; p.append(a, '.');
+  $('#how').hidden = true;
+  return p;
+}
+
 function draw() {
   const main = $('#main'), y = scrollY;
   main.textContent = '';
-  if (!BOARDS.length) main.append(el('p', 'empty', 'No storyboard here yet. Ask Claude for a video, and the shot list will show up on this page before anything is built.'));
+  $('#how').hidden = false;
+  if (!BOARDS.length) main.append(emptyNote('This project has no storyboard yet. When you ask Claude for a new video, the shot list shows up here before anything is built.'));
   BOARDS.forEach(b => main.append(boardEl(b)));
   if (firstDraw && Q.get('p')) { const t = document.getElementById('b-' + Q.get('p')); if (t) t.scrollIntoView(); }
   else scrollTo(0, y);
@@ -272,13 +296,20 @@ async function load(force) {
   // Claude may rewrite a storyboard while the page is open: pick it up, but never while the person is typing.
   if (pending.size || (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest('li.shot, .foot'))) return;
   try {
-    const d = await (await fetch(API)).json();
+    const r = await fetch(API);
+    if (r.status === 404) {  // the link names a project that isn't there (renamed or moved): say so, and keep the way back
+      setBack(null); BOARDS = []; stamp = '';
+      $('#main').textContent = ''; $('#main').append(emptyNote("That project isn't in My Video Projects any more, so there's no storyboard to show."));
+      return;
+    }
+    const d = await r.json();
+    setBack(d);
     $('#proj').textContent = d.project || '';
     document.title = 'Storyboard: ' + (d.project || '');
     const st = stampOf(d.boards);
     if (!force && st === stamp) return;
     BOARDS = d.boards; stamp = st; draw();
-  } catch (e) { if (force) $('#main').textContent = "Director isn't answering. Open the Director app and reload this page."; }
+  } catch (e) { if (force) { $('#how').hidden = true; $('#main').textContent = "Director isn't answering. Open the Director app and reload this page."; } }
 }
 load(true);
 setInterval(load, 4000);

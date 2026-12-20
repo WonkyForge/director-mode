@@ -3,7 +3,7 @@
 Run:  python3 editor/server.py      then open http://localhost:4849
 Your projects live in My Video Projects (see edits/paths.py). The page edits one project at a time.
 """
-import hashlib, json, os, re, sys, pathlib, subprocess, tempfile, shutil, datetime, threading, time, urllib.request
+import hashlib, html, json, os, re, sys, pathlib, subprocess, tempfile, shutil, datetime, threading, time, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 
@@ -194,6 +194,17 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def send_note(self, code, words):
+        """A plain page for a link that can't be opened, with a way back (the app's window has no back button)."""
+        b = ("<!doctype html><meta charset=utf-8><title>Director</title><body style=\"font:18px/1.5 -apple-system,sans-serif;"
+             "background:#16181d;color:#e8eaf0;padding:60px 40px\"><p>" + html.escape(words) + "</p>"
+             "<p><a href=\"/\" style=\"color:#FFD23F\">&lsaquo; Back to Director</a></p>").encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
@@ -204,10 +215,10 @@ class H(BaseHTTPRequestHandler):
                 video = q.get("p", [""])[0]
                 match = [x for x in paths.all_projects() if x.name == folder]
                 if not match or (video and not re.fullmatch(r"[\w-]+", video)):
-                    return self.send_error(404, "That project isn't in My Video Projects.")
+                    return self.send_note(404, "That project isn't in My Video Projects.")
                 if PROJ is None or match[0].root != PROJ.root:
                     if any(r["proc"].poll() is None for r in RENDERS.values()):
-                        return self.send_error(409, "A video is still being made. Try the link again when it's done.")
+                        return self.send_note(409, "A video is still being made. Try again when it's done.")
                     with lock:
                         use(match[0])
                     if PROJ.status == "archived":
@@ -225,7 +236,8 @@ class H(BaseHTTPRequestHandler):
                 boards = [b for b in (storyboard.load(sp, n) for n in storyboard.names(sp)) if b]
                 for b in boards:
                     b["changes"] = storyboard.changes(b)
-                return self.send_json({"project": sp.name, "boards": boards})
+                # "videos" lets the page's Back link open a video that really is in this project
+                return self.send_json({"project": sp.name, "folder": sp.root.name, "videos": sp.video_names(), "boards": boards})
             if p == "/api/storyboard-frame":  # a small picture of one moment, for a shot on the storyboard page
                 sp = storyboard_project(q)
                 pic = sp and storyboard.frame(sp, q.get("src", [""])[0], float(q.get("t", ["0"])[0] or 0))
@@ -359,6 +371,7 @@ class H(BaseHTTPRequestHandler):
                 saved = storyboard.save(sp, name, data, by="you")
             saved["changes"] = storyboard.changes(saved)
             return self.send_json({"ok": True, "board": saved})
+        if u.path == "/api/open-project":  # switch to another project
             folder = q.get("folder", [""])[0]
             match = [x for x in paths.all_projects() if x.name == folder]
             if not match:

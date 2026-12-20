@@ -229,6 +229,7 @@ async function load() {
   $('#projName').textContent = rd.project || ''; OPEN_PROJECT = rd.folder || null;
   if (rd.state !== 'ready') return waitUntilReady(rd);
   const vids = await fetch('/api/projects').then(r => r.json());
+  if (!vids.length) return openProjects();  // a project with no video yet: show My projects instead of a dead end
   if (!vids.includes(NAME)) { location.replace('?p=' + vids[0]); return; }
   const [proj, lib] = await Promise.all([
     fetch('/api/project?name=' + NAME).then(r => r.json()),
@@ -3363,6 +3364,8 @@ async function switchTo(folder, video) {
   return true;
 }
 $('#projBtn').onclick = () => openProjects();
+// The storyboard page for the open project. "from" is the video to come back to.
+$('#sbBtn').onclick = () => { location.href = '/storyboard?folder=' + encodeURIComponent(OPEN_PROJECT || '') + '&p=' + NAME + '&from=' + NAME; };
 $('#projName').onclick = () => openProjects(OPEN_PROJECT);
 $('#pClose').onclick = () => { if (P) $('#projModal').hidden = true; };
 $('#pBack').onclick = () => showProjects(null);

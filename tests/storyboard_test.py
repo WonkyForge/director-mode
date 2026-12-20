@@ -56,8 +56,18 @@ with tempfile.TemporaryDirectory() as home:
         else:
             raise SystemExit("the test editor didn't start: " + srv.stderr.read().decode()[-800:] if srv.poll() is not None else "the test editor didn't start")
         get = lambda u: urllib.request.urlopen(base + u, timeout=20).read()  # noqa: E731
-        assert b"Storyboard" in get("/storyboard?folder=Lake%20Week")
+        page = get("/storyboard?folder=Lake%20Week")
+        assert b"Storyboard" in page and b'id="back"' in page  # the way out is on the page itself
+        assert b'id="sbBtn"' in get("/") and b"/storyboard?folder=" in get("/app.js")  # the way in, from the editor
         api = json.loads(get("/api/storyboard?folder=Lake%20Week"))
+        assert api["folder"] == "Lake Week" and api["videos"] == []  # no video built yet: Back goes to Director, not a dead end
+        (proj.videos / "video1.json").write_text(json.dumps({"name": "video1", "title": "Lake Week", "items": []}))
+        assert json.loads(get("/api/storyboard?folder=Lake%20Week"))["videos"] == ["video1"]  # now Back opens that video
+        assert json.loads(get("/api/storyboard?folder=Other%20One"))["boards"] == []  # no storyboards: an empty list, not an error
+        try:
+            get("/open?folder=Nope"); raise SystemExit("opened a project that isn't there")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404 and b'href="/"' in e.read()  # even the "not there" page has a way back
         assert api["project"] == "Lake Week" and len(api["boards"]) == 1 and api["boards"][0]["status"] == "draft"
         assert json.loads(get("/api/storyboard"))["project"] == "Other One"  # no folder: the open project (none here)
         assert get("/api/storyboard-frame?folder=Lake%20Week&src=clip.mp4&t=1.00")[:2] == b"\xff\xd8"  # a JPG
@@ -84,6 +94,11 @@ with tempfile.TemporaryDirectory() as home:
         assert saved["status"] == "ok" and saved["note"] == "Start on the dock" and len(saved["shots"]) == 2 and len(saved["first"]) == 3
         assert paths.LAST.read_text().strip().endswith("Other One")  # the open project didn't switch
         assert b"Director" in get("/")  # the editor itself still opens
+        assert b"Director" in get("/open?folder=Lake%20Week&p=video1")  # Back's link: it opens that project in the editor
+        assert paths.LAST.read_text().strip().endswith("Lake Week")
+        # My projects switches project with this (the storyboard's own save sits right above it in the server)
+        sw = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/api/open-project?folder=Other%20One", method="POST"), timeout=20).read())
+        assert sw["ok"] and paths.LAST.read_text().strip().endswith("Other One")
         print("page ok: read, changed and OK'd through the test editor")
     finally:
         srv.terminate()

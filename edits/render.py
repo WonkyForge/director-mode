@@ -491,6 +491,51 @@ def join(items, segs, out):
     run(cmd)
 
 
+def straight_on(a, b):
+    """Does clip b carry straight on from clip a: the same video, starting where a stops, with nothing done to the
+    sound between them? (A long clip cut at its camera changes, or a clip that was split and left in place.)"""
+    return (a["kind"] == "clip" and b["kind"] == "clip" and a["src"] == b["src"] and not a.get("_x") and not b.get("_x")
+            and a.get("transition", "cut") == "cut" and b.get("transition", "cut") == "cut"
+            and abs(b["in"] - a["out"]) < 0.5 / FPS and a.get("volume", 1) == b.get("volume", 1) and a.get("volume", 1) > 0
+            and not a.get("fade_out") and not b.get("fade_in") and not has_motion(a.get("motion")) and not has_motion(b.get("motion")))
+
+
+def unbroken_sound(items, total, plain):
+    """Clips that carry straight on from each other keep their sound in one piece. Each piece of the video is made
+    on its own, with a tiny fade at both ends of its sound, so a long clip cut into parts had a short drop in its
+    sound at every cut (easy to hear when there's music in it). Here the sound for the whole run is read from the
+    video in one go and put in place of the joined-up parts."""
+    runs, i = [], 0
+    while i < len(items):
+        j = i
+        while j + 1 < len(items) and straight_on(items[j], items[j + 1]):
+            j += 1
+        if j > i and has_sound(B.proxy(items[i]["src"])) and not (i and items[i - 1].get("_x")):
+            runs.append((i, j))
+        i = j + 1
+    if not runs:
+        return
+    cmd, fc, mute, labels = ["ffmpeg", "-v", "error", "-y", "-i", str(plain)], [], [], []
+    for k, (i, j) in enumerate(runs, 1):
+        a, z, pv = items[i], items[j], items[i - 1] if i else None
+        t0 = a["_start"]
+        t1 = items[j + 1]["_start"] if j + 1 < len(items) else total
+        ln = min(t1 - t0, z["out"] - a["in"] + 1 / FPS)
+        fi = max(0.06, a.get("fade_in", 0), pv["trans_len"] / 2 if pv and pv.get("transition") == "black" else 0)  # the same
+        fo = max(0.1, z.get("fade_out", 0), z["trans_len"] / 2 if z.get("transition") == "black" else 0)  # fades segment() gives
+        vol = a.get("volume", 1.0)
+        cmd += ["-ss", f"{a['in']:.3f}", "-t", f"{ln:.3f}", "-i", str(B.proxy(a["src"]))]
+        fc.append(f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol}{',alimiter=limit=0.95' if vol > 1 else ''},"
+                  f"afade=in:d={fi:.3f},afade=out:st={max(0, ln - fo):.3f}:d={fo:.3f},adelay={round(t0 * 1000)}:all=1[r{k}]")
+        mute.append(f"between(t,{t0:.3f},{t0 + ln:.3f})")
+        labels.append(f"[r{k}]")
+    fc.append(f"[0:a]volume=0:enable='{'+'.join(mute)}'[rest]")
+    fc.append("[rest]" + "".join(labels) + f"amix=inputs={len(labels) + 1}:normalize=0:duration=first[a]")
+    out = plain.with_name("unbroken.mp4")
+    run(cmd + ["-filter_complex", ";".join(fc), "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out)])
+    out.replace(plain)
+
+
 MUSICLIB = S.MUSIC  # your music folder (settings.json)
 XF = 1.5  # seconds of crossfade between songs
 
@@ -645,6 +690,7 @@ def main(name):
             it["_start"] = t
             t += float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(s)]).strip())
         total = t
+    unbroken_sound(items, total, plain)
     # The finished video goes in the project's Finished folder, named after its title.
     title = "".join(c for c in (proj.get("title") or name) if c not in '/:\\').strip() or name
     B.OUT.mkdir(exist_ok=True)
