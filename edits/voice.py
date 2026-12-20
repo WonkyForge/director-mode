@@ -65,7 +65,7 @@ def voice_only(src):
     ff = tools.ffmpeg()
     with tempfile.TemporaryDirectory() as tmp:
         wav = pathlib.Path(tmp) / "sound.wav"
-        r = subprocess.run([ff, "-v", "error", "-y", "-i", str(src), "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "2", "-ar", "44100", str(wav)]  # first_pts=0: if the sound starts late, pad it so times still match, capture_output=True, text=True)
+        r = subprocess.run([ff, "-v", "error", "-y", "-i", str(src), "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "2", "-ar", "44100", str(wav)], capture_output=True, text=True)  # first_pts=0: if the sound starts late, pad it so times still match
         if r.returncode or not wav.exists():
             raise RuntimeError("Couldn't read the sound in that file:\n" + r.stderr[-400:])
         voice = split(wav, pathlib.Path(tmp) / "out", py)
