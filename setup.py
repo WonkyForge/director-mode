@@ -238,6 +238,52 @@ def fix_listen():
     run([py, str(ROOT / "edits" / "listen.py"), "all"], timeout=7200)
 
 
+VOICE = TOOLS / "voice"  # the optional voice and music splitter's own Python (edits/voice.py)
+VOICE_PARTS = ["demucs", "soundfile", "torchaudio<2.9"]  # newer torchaudio needs an extra part to save sound files
+
+
+def check_voice():
+    py = tools.voice_python()
+    if not py:
+        return False, "not added (optional)"
+    c, out = run([py, "-c", "import demucs, torch; print('OK')"], timeout=180)
+    return (True, f"ready ({where(pathlib.Path(py).parent.parent)})") if not c and "OK" in out else (False, "not working yet")
+
+
+def fix_voice():
+    """Demucs, a free open-source tool that splits a voice from the music under it. About 1.5 GB inside .tools.
+    Only added when someone asks (python3 setup.py voice); never part of the normal setup."""
+    base = shutil.which("python3.12") or shutil.which("python3.11") or shutil.which("python3.10") or tools.render_python()
+    if not (VOICE / "bin" / "python").exists():
+        c, out = run([base, "-m", "venv", str(VOICE)], timeout=300)
+        if c:
+            raise RuntimeError("Couldn't make a place for the voice splitter:\n" + out[-600:])
+    py = str(VOICE / "bin" / "python")
+    say("    Getting the voice splitter's parts (about 1.5 GB)...")
+    run([py, "-m", "pip", "install", "-q", "--upgrade", "pip"], timeout=600)
+    c, out = run([py, "-m", "pip", "install", "-q", *VOICE_PARTS], timeout=3600)
+    if c:
+        raise RuntimeError("The voice splitter's parts didn't install (an older Mac may not support them):\n" + out[-600:])
+    say("    Getting its model (about 80 MB)...")
+    env = dict(os.environ, TORCH_HOME=str(TOOLS / "torch"))
+    c, out = run([py, "-c", "from demucs.pretrained import get_model; get_model('htdemucs'); print('OK')"], timeout=3600, env=env)
+    if c or "OK" not in out:
+        raise RuntimeError("The voice splitter's model didn't download:\n" + out[-600:])
+
+
+def add_voice():
+    say("Director: adding the voice and music splitter (optional, free)")
+    ok, note = check_voice()
+    if not ok:
+        try:
+            fix_voice()
+        except Exception as e:  # noqa: BLE001
+            say(f"    Problem: {e}")
+        ok, note = check_voice()
+    say(f"{'✓' if ok else '✗'} Voice and music splitter: {note}")
+    return 0 if ok else 1
+
+
 def check_skill():
     f = SKILL_DIR / "SKILL.md"
     if f.exists() and str(ROOT) in f.read_text():
@@ -643,7 +689,7 @@ def steps(a):
 
 def main():
     p = argparse.ArgumentParser(description="Get this Mac ready for Director.")
-    p.add_argument("what", nargs="?", default="setup", choices=["setup", "check", "update"])
+    p.add_argument("what", nargs="?", default="setup", choices=["setup", "check", "update", "voice"])
     p.add_argument("--apps-folder", help="where the Mac app goes (normally Applications)")
     p.add_argument("--skip-music", action="store_true", help="don't download the free starter songs")
     p.add_argument("--skip-sample", action="store_true", help="don't download the free clips and photos or make the sample video")
@@ -654,6 +700,8 @@ def main():
     a = p.parse_args()
     if a.what == "update":
         sys.exit(update())
+    if a.what == "voice":
+        sys.exit(add_voice())
     fixing = a.what == "setup"
     start = time.time()
     say("Director setup" + ("" if fixing else ": checking only, changing nothing"))

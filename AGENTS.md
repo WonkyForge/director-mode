@@ -12,6 +12,7 @@ This folder is the Director app. The person you're helping may be new to Claude 
 - Never delete a project's Originals without asking. Archiving moves unused ones to the Trash, and only after the person confirms in the editor.
 - Keep code comments free of names and private details. Reasons and history go in NOTES.md.
 - Helper programs (ffmpeg, whisper, the render browser, claude) are found in one place: edits/tools.py. It looks in the editor's own .tools folder first, then the usual Mac places. Don't hard-code tool paths anywhere else.
+- The voice and music splitter (edits/voice.py, Demucs) is optional and never automatic: it runs only when the person asks, and it's added only with `python3 setup.py voice`.
 - The setup helper is setup.py (what it does and how Claude walks someone through it: SETUP.md). If the editor gains a new helper program, add it to both.
 - The editor runs at http://localhost:4849. `python3 editor/server.py` starts it; the "Director" app opens it in its own window. After changing app/DirectorMode.swift or app/icon.png, rebuild the app with `app/make-app.sh`. The editor keeps running in the background after the app quits, so after changing editor/server.py or the edits/ files it loads, restart it (stop what's on port 4849; the app starts a fresh one when opened).
 - Before each push to GitHub, raise the number in version.json and add a plain-words "what's new" entry at the top. People see it in the editor's Update ready note. (`AVE_UPDATE_CHECK` points the check somewhere else, for tests.)

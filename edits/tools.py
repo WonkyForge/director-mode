@@ -1,4 +1,4 @@
-"""Where the helper programs are: ffmpeg, whisper (speech to words), the render browser, and claude.
+"""Where the helper programs are: ffmpeg, whisper (speech to words), the render browser, the optional voice splitter, and claude.
 Looks in the editor's own .tools folder first (setup.py puts things there), then the usual Mac places.
 Importing this also adds those places to PATH, so every script and anything it starts can find them.
 AVE_ONLY_OWN_TOOLS=1 (for testing setup.py) skips the usual Mac places, as if this were a new Mac."""
@@ -59,6 +59,17 @@ def listen_python():
     """The Python with the song listener's parts (edits/listen.py), or None if setup hasn't added it."""
     f = TOOLS / "listen" / "bin" / "python"
     return str(f) if f.exists() else None
+
+
+def voice_python():
+    """The Python with the voice and music splitter (edits/voice.py), or None if it hasn't been added. Optional."""
+    places = [TOOLS / "voice" / "bin" / "python"]
+    if not ONLY_OWN:
+        places.append(HOME / ".venvs" / "demucs" / "bin" / "python")
+    for f in places:
+        if f.exists():
+            return str(f)
+    return None
 
 
 def claude():
