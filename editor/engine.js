@@ -104,27 +104,52 @@
     fields: [F.select('bg', 'Page', [['paper', 'Dotted paper'], ['yellow', 'Yellow cover']]), F.select('win', 'Window to the video', [['left', 'Left'], ['right', 'Right'], ['none', 'None']]),
       F.text('img', 'Picture (file names, | between)'), F.toggle('phone', 'Phone frame'), F.range('imgat', 'Picture drops in', 0, 10, 0.1, 'sec'), F.range('gap', 'Between pictures', 0, 3, 0.05, 'sec'), F.text('kick', 'Small label'), F.text('head', 'Headline'), F.lines('note', 'Pen note'), F.range('noteat', 'Note starts', 0, 10, 0.1, 'sec'), F.toggle('under', 'Underline the note')],
     html: k => {
-      const w = sheetFace(k), r = 30, hole = w ? ` M${w[0] + r} ${w[1]} h${w[2] - 2 * r} a${r} ${r} 0 0 1 ${r} ${r} v${w[3] - 2 * r} a${r} ${r} 0 0 1 -${r} ${r} h-${w[2] - 2 * r} a${r} ${r} 0 0 1 -${r} -${r} v-${w[3] - 2 * r} a${r} ${r} 0 0 1 ${r} -${r} z` : '';
-      const imgs = String(k.img || '').split('|').map(x => x.trim()).filter(Boolean);
-      const area = !w ? [150, 80, 1620, 920] : k.win === 'left' ? [800, 90, 1030, 900] : [90, 90, 1030, 900];
-      const side = null;
-      const words = `${k.kick ? `<div class="kick">${esc(k.kick)}</div>` : ''}${k.head ? `<div class="head">${esc(k.head).replace(/\n/g, '<br>')}</div>` : ''}`;
-      const note = k.note ? `<div class="pen">${penSpans(k.note)}${k.under ? PEN_UL : ''}</div>` : '';
-      const pics = imgs.length > 1
-        ? `<div class="grid g${imgs.length <= 4 ? imgs.length : imgs.length <= 6 ? 3 : 4}">${imgs.map((n, i) => `<div class="thumb" data-i="${i}" style="--r:${((rnd(i, 3) - 0.5) * 5).toFixed(2)}deg"><img src="${esc(imgURL(n))}"></div>`).join('')}</div>`
-        : imgs.length ? `<div class="card${k.phone ? ' phone' : ''}"><i class="tape"></i><img src="${esc(imgURL(imgs[0]))}"></div>` : '';
-      return `<div class="pg ${k.bg === 'yellow' ? 'yel' : 'pap'}" style="clip-path:path(evenodd,'M0 0 H1920 V1080 H0 Z${hole}')"></div>
-        ${w ? `<div class="rim" style="left:${w[0]}px;top:${w[1]}px;width:${w[2]}px;height:${w[3]}px"></div>` : ''}
-        <div class="area${imgs.length ? '' : ' solo'}" style="left:${area[0]}px;top:${area[1]}px;width:${area[2]}px;height:${area[3]}px">${side ? '' : words}${pics}${side ? '' : note}</div>
-        ${side ? `<div class="side" style="left:${side[0]}px;top:${side[1]}px;width:${side[2]}px;height:${side[3]}px">${words}${note}</div>` : ''}`;
+      const r = 30, holeOf = w => w ? ` M${w[0] + r} ${w[1]} h${w[2] - 2 * r} a${r} ${r} 0 0 1 ${r} ${r} v${w[3] - 2 * r} a${r} ${r} 0 0 1 -${r} ${r} h-${w[2] - 2 * r} a${r} ${r} 0 0 1 -${r} -${r} v-${w[3] - 2 * r} a${r} ${r} 0 0 1 ${r} -${r} z` : '';
+      // one page's words and pictures, laid out beside its window. `ghost` = the page before this one, drawn unseen so the picture can glide from where it was
+      const areaOf = (k, ghost) => {
+        const w = sheetFace(k);
+        const imgs = String(k.img || '').split('|').map(x => x.trim()).filter(Boolean);
+        const area = !w ? [150, 80, 1620, 920] : k.win === 'left' ? [800, 90, 1030, 900] : [90, 90, 1030, 900];
+        const words = `${k.kick ? `<div class="kick">${esc(k.kick)}</div>` : ''}${k.head ? `<div class="head">${esc(k.head).replace(/\n/g, '<br>')}</div>` : ''}`;
+        const note = k.note ? `<div class="pen">${penSpans(k.note)}${k.under !== false ? PEN_UL : ''}</div>` : '';
+        const pics = imgs.length > 1
+          ? `<div class="grid g${imgs.length <= 4 ? imgs.length : imgs.length <= 6 ? 3 : 4}">${imgs.map((n, i) => `<div class="thumb" data-i="${i}" style="--r:${((rnd(i, 3) - 0.5) * 5).toFixed(2)}deg"><img src="${esc(imgURL(n))}"></div>`).join('')}</div>`
+          : imgs.length ? `<div class="card${k.phone ? ' phone' : ''}"><i class="tape"></i><img src="${esc(imgURL(imgs[0]))}"${+k.big ? ` style="width:${+k.big}px"` : ''}></div>` : '';
+        return `<div class="area${ghost ? ' ghost' : ''}${imgs.length ? '' : ' solo'}" style="left:${area[0]}px;top:${area[1]}px;width:${area[2]}px;height:${area[3]}px">${words}${pics}${note}</div>`;
+      };
+      const pv = k.prev && typeof k.prev === 'object' ? k.prev : null, w = sheetFace(k), pw = pv ? sheetFace(pv) : null, swap = pv && (pv.win || 'none') !== (k.win || 'none');
+      const rim = (w, c) => w ? `<div class="rim ${c}" style="left:${w[0]}px;top:${w[1]}px;width:${w[2]}px;height:${w[3]}px"></div>` : '';
+      const shut = (w, c) => w ? `<div class="shut pap ${c}" style="left:${w[0]}px;top:${w[1]}px;width:${w[2]}px;height:${w[3]}px;background-position:${-w[0]}px ${-w[1]}px"></div>` : '';
+      return `<div class="pg ${k.bg === 'yellow' ? 'yel' : 'pap'}" style="clip-path:path(evenodd,'M0 0 H1920 V1080 H0 Z${holeOf(w)}${swap ? holeOf(pw) : ''}')"></div>
+        ${swap ? shut(pw, 'closing') + shut(w, 'opening') + rim(pw, 'closing') : ''}${rim(w, swap ? 'opening' : '')}
+        ${pv ? areaOf(pv, true) : ''}${areaOf(k, false)}`;
     },
     tick: (el, k, q, len) => {
-      dropIn(el.querySelector('.card'), q, +k.imgat || 0, +k.tilt || 0);
-      el.querySelectorAll('.thumb').forEach((t, i) => dropIn(t, q, (+k.imgat || 0) + i * (+k.gap || 0), parseFloat(t.style.getPropertyValue('--r')) || 0));
-      const hd = el.querySelector('.head'), kk = el.querySelector('.kick');
-      if (kk) kk.style.opacity = clamp(q / 0.3, 0, 1);
-      if (hd) { const p = easeOut(clamp((q - 0.08) / 0.5, 0, 1)); hd.style.opacity = p; hd.style.transform = `translateY(${(1 - p) * 26}px)`; }
-      penTick(el, q, +k.noteat || 0);
+      const main = el.querySelector('.area:not(.ghost)'), ghost = el.querySelector('.area.ghost'), card = main.querySelector('.card'), from = ghost && ghost.querySelector('.card');
+      const sm = p => p * p * (3 - 2 * p), T = 0.75;
+      if (card && from) {  // the same picture was on the page before: glide and grow from where it was, no second drop-in
+        card.style.transform = ''; card.style.opacity = 1; from.style.transform = '';
+        const a = from.getBoundingClientRect(), b = card.getBoundingClientRect(), sc = (el.getBoundingClientRect().width / 1920) || 1;
+        const p = sm(clamp(q / T, 0, 1)), z = b.width ? a.width / b.width : 1, t0 = +(k.prev.tilt || 0), t1 = +k.tilt || 0;
+        const dx = ((a.left + a.width / 2) - (b.left + b.width / 2)) / sc, dy = ((a.top + a.height / 2) - (b.top + b.height / 2)) / sc;
+        card.style.transform = `translate(${dx * (1 - p)}px,${dy * (1 - p)}px) scale(${z + (1 - z) * p}) rotate(${t0 + (t1 - t0) * p}deg)`;
+        from.style.visibility = 'hidden';
+      } else dropIn(card, q, +k.imgat || 0, +k.tilt || 0);
+      if (ghost) {  // the old page's words fade away; its window closes while the new one opens
+        ghost.querySelectorAll('.kick,.head,.pen,.grid').forEach(x => { x.style.opacity = 1 - clamp(q / 0.25, 0, 1); });
+        const c = clamp(q / 0.3, 0, 1), o = clamp((q - 0.2) / 0.35, 0, 1);
+        el.querySelectorAll('.shut.closing').forEach(x => { x.style.opacity = c; });
+        el.querySelectorAll('.rim.closing').forEach(x => { x.style.opacity = 1 - c; });
+        el.querySelectorAll('.shut.opening').forEach(x => { x.style.opacity = 1 - o; });
+        el.querySelectorAll('.rim.opening').forEach(x => { x.style.opacity = o; });
+      }
+      const d = ghost ? 0.3 : 0;
+      main.querySelectorAll('.thumb').forEach((t, i) => dropIn(t, q, (+k.imgat || 0) + i * (+k.gap || 0), parseFloat(t.style.getPropertyValue('--r')) || 0));
+      const hd = main.querySelector('.head'), kk = main.querySelector('.kick');
+      if (kk) kk.style.opacity = clamp((q - d) / 0.3, 0, 1);
+      if (hd) { const p = easeOut(clamp((q - d - 0.08) / 0.5, 0, 1)); hd.style.opacity = p; hd.style.transform = `translateY(${(1 - p) * 26}px)`; }
+      penTick(main, q, +k.noteat || 0);
+      if (ghost) { const gp = ghost.querySelector('.pen'); if (gp) penTick(gp.parentNode === ghost ? ghost : gp, 99, 0); }
     }, moves: []});
   K('inknote', {group: 'words', sub: 'Notebook', label: 'Pen note', row: 'words', len: 4, pos: {x: 0.76, y: 0.3},
     set: {a: 'the most important\nwork on the planet', color: '#2346b4', paper: true, tilt: 356, under: true},
@@ -1102,6 +1127,8 @@
     .fx-sheet .pg{position:absolute;inset:0}
     .fx-sheet .pap{background-color:#fbf8f0;background-image:radial-gradient(rgba(17,17,17,.15) 1.7px,transparent 2px);background-size:38px 38px}
     .fx-sheet .yel{background:#ffd000}
+    .fx-sheet .shut{position:absolute;border-radius:30px;opacity:0}
+    .fx-sheet .ghost{pointer-events:none}
     .fx-sheet .rim{position:absolute;border:5px solid #111;border-radius:30px;box-shadow:10px 12px 0 rgba(17,17,17,.14)}
     .fx-sheet .area,.fx-sheet .side{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px}
     .fx-sheet .side{align-items:flex-start;justify-content:flex-start;gap:16px}
