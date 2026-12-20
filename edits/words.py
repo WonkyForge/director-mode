@@ -6,14 +6,14 @@ Made the first time it's asked for (a few seconds per minute of talking), all on
   python3 edits/words.py <file>                         the words and times in one video file
   python3 edits/words.py captions <video> <item id|all> [style]
         adds captions that follow the voice to a video in the project that's open: on one clip, or on every clip
-        with talking. style: capbox (the usual), capkaraoke, capbouncy, cappop, caphl, cappill, capemoji.
+        with talking. style: capbox (the usual), capkaraoke, capsteady, capbouncy, cappop, caphl, cappill, capemoji.
 """
 import json, pathlib, re, subprocess, sys, tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import paths, tools  # noqa: E402
 
-STYLES = ("capbox", "capkaraoke", "capbouncy", "cappop", "caphl", "cappill", "capemoji")
+STYLES = ("capbox", "capkaraoke", "capsteady", "capbouncy", "cappop", "caphl", "cappill", "capemoji")
 
 
 def from_whisper(js):

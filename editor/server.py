@@ -726,7 +726,7 @@ To hear songs (you can't hear audio yourself), run exactly this, on its own: pyt
 (one line per song: feel, instruments, speed, big moment, ending), or python3 "{app}/edits/listen.py" "<song>" for full notes
 on one song (its flow over time, big moment and ending). Pick and place music from these notes, not from file names.
 To add captions that follow the voice, run exactly this, on its own: python3 "{app}/edits/words.py" captions {name} <item id or all> [style]
-(styles: capbox, capkaraoke, capbouncy, cappop, caphl, cappill, capemoji). It times every word to the voice.
+(styles: capbox, capkaraoke, capsteady, capbouncy, cappop, caphl, cappill, capemoji). It times every word to the voice.
 The storyboard step in GUIDE.md ("Storyboard first") isn't used in this box yet: here, when they say start, build the first draft
 right away. Only if they ask for a storyboard or a shot list, make one the GUIDE.md way. Its commands, each run exactly like this,
 on its own: python3 "{app}/edits/storyboard.py" check {name} (after you write the file; it prints the link to give them),

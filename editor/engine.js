@@ -320,6 +320,19 @@
     if (g < 0) return;
     st.els.forEach(e => { const w = e._w, q = clamp((T - w.a) / Math.max(0.08, w.b - w.a), 0, 1); e.style.backgroundPosition = `${100 - q * 100}% 0`; });
   };
+  // Two steady lines at a time, a whole phrase or sentence. Nothing moves; only the word being said changes color.
+  CAP.steady = (st, ws, T, k, u, tall, W) => {
+    const fs = (tall ? 28 : 32) * u, font = capFont(k, fs);
+    if (!st.groups) st.groups = groupWords(ws, {maxW: (W - 60 * u) * 1.75, font, pause: 0.6, comma: false});
+    const g = groupAt(st.groups, T, 0.1, 0.6);
+    if (st.gi !== g) {
+      st.gi = g; st.el.innerHTML = ''; if (g < 0) return;
+      st.el.innerHTML = `<div style="width:${W - 60 * u}px;white-space:normal;text-align:center;font:${font};line-height:${fs * 1.35}px;color:${k.tcol};text-shadow:0 ${2 * u}px ${8 * u}px rgba(0,0,0,.8)">${st.groups[g].map(w => `<span>${esc(w.w)} </span>`).join('')}</div>`;
+      st.els = [...st.el.querySelectorAll('span')]; st.els.forEach((e, i) => { e._w = st.groups[g][i]; });
+    }
+    if (g < 0) return;
+    st.els.forEach((e, j) => { const w = e._w, nx = st.els[j + 1]; e.style.color = T >= w.a && T < (nx ? nx._w.a : w.b + 0.6) ? k.color : ''; });
+  };
   // A few words at a time; each rises in as it's said, and the one being said is bigger and colored.
   CAP.bouncy = (st, ws, T, k, u, tall, W) => {
     const fs = (tall ? 44 : 40) * u, font = capFont(k, fs);
@@ -447,6 +460,7 @@
     fields: capFields(x.look || [F.color('color', 'Highlight color')]), html: () => '', tick: capTick(style), moves: []}, x.more || {}));
   capKind('capbox', 'box', 'Highlight box');
   capKind('capkaraoke', 'karaoke', 'Karaoke fill');
+  capKind('capsteady', 'steady', 'Steady phrase');
   capKind('capbouncy', 'bouncy', 'Bouncy phrase', {set: {color: '#5dff7a'}});
   capKind('cappop', 'pop', 'One word pop', {more: {pos: {x: 0.5, y: 0.62}}});
   capKind('caphl', 'hl', 'Highlight caption', {set: {hl: 'red'}, look: [F.select('hl', 'Box color', [['red', 'Red'], ['yellow', 'Yellow'], ['blue', 'Blue'], ['green', 'Green']])]});
