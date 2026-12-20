@@ -284,6 +284,62 @@ def add_voice():
     return 0 if ok else 1
 
 
+CLEAN = TOOLS / "clean"  # the optional voice clean-up's own Python (edits/clean.py)
+CLEAN_PARTS = ["torch==2.8.0", "torchaudio==2.8.0", "torchvision==0.23.0", "numpy<2", "librosa", "omegaconf", "resampy", "scipy", "soundfile",
+               "rich", "tqdm", "tabulate", "pandas", "matplotlib", "celluloid"]  # newer torch and numpy break the tool
+CLEAN_MODEL = "https://huggingface.co/ResembleAI/resemble-enhance/resolve/main/enhancer_stage2/"
+
+
+def check_clean():
+    py = tools.clean_python()
+    if not py:
+        return False, "not added (optional)"
+    if not (pathlib.Path(py).parent.parent / "model" / "enhancer_stage2" / "ds" / "G" / "default" / "mp_rank_00_model_states.pt").exists():
+        return False, "its model is missing"
+    c, out = run([py, "-c", "import resemble_enhance, torch; print('OK')"], timeout=180)
+    return (True, f"ready ({where(pathlib.Path(py).parent.parent)})") if not c and "OK" in out else (False, "not working yet")
+
+
+def fix_clean():
+    """Resemble Enhance, a free open-source tool that takes room echo and hiss out of a voice. About 1.7 GB inside .tools.
+    Only added when someone asks (python3 setup.py clean); never part of the normal setup."""
+    base = shutil.which("python3.12") or shutil.which("python3.11") or shutil.which("python3.10") or tools.render_python()
+    if not (CLEAN / "bin" / "python").exists():
+        c, out = run([base, "-m", "venv", str(CLEAN)], timeout=300)
+        if c:
+            raise RuntimeError("Couldn't make a place for the voice clean-up:\n" + out[-600:])
+    py = str(CLEAN / "bin" / "python")
+    say("    Getting the voice clean-up's parts (about 1 GB)...")
+    run([py, "-m", "pip", "install", "-q", "--upgrade", "pip"], timeout=600)
+    c, out = run([py, "-m", "pip", "install", "-q", "--no-deps", "resemble-enhance"], timeout=1800)  # --no-deps: its own list asks for a training part that won't install on a Mac
+    if not c:
+        c, out = run([py, "-m", "pip", "install", "-q", *CLEAN_PARTS], timeout=3600)
+    if c:
+        raise RuntimeError("The voice clean-up's parts didn't install (an older Mac may not support them):\n" + out[-600:])
+    say("    Getting its model (about 700 MB)...")
+    for part in ("hparams.yaml", "ds/G/default/mp_rank_00_model_states.pt"):
+        f = CLEAN / "model" / "enhancer_stage2" / part
+        if not f.exists():
+            f.parent.mkdir(parents=True, exist_ok=True)
+            c, out = run(["curl", "-sfL", "-o", str(f), CLEAN_MODEL + part], timeout=3600)
+            if c:
+                f.unlink(missing_ok=True)
+                raise RuntimeError("The voice clean-up's model didn't download:\n" + out[-600:])
+
+
+def add_clean():
+    say("Director: adding the voice clean-up (optional, free)")
+    ok, note = check_clean()
+    if not ok:
+        try:
+            fix_clean()
+        except Exception as e:  # noqa: BLE001
+            say(f"    Problem: {e}")
+        ok, note = check_clean()
+    say(f"{'✓' if ok else '✗'} Voice clean-up: {note}")
+    return 0 if ok else 1
+
+
 def check_skill():
     f = SKILL_DIR / "SKILL.md"
     if f.exists() and str(ROOT) in f.read_text():
@@ -689,7 +745,7 @@ def steps(a):
 
 def main():
     p = argparse.ArgumentParser(description="Get this Mac ready for Director.")
-    p.add_argument("what", nargs="?", default="setup", choices=["setup", "check", "update", "voice"])
+    p.add_argument("what", nargs="?", default="setup", choices=["setup", "check", "update", "voice", "clean"])
     p.add_argument("--apps-folder", help="where the Mac app goes (normally Applications)")
     p.add_argument("--skip-music", action="store_true", help="don't download the free starter songs")
     p.add_argument("--skip-sample", action="store_true", help="don't download the free clips and photos or make the sample video")
@@ -702,6 +758,8 @@ def main():
         sys.exit(update())
     if a.what == "voice":
         sys.exit(add_voice())
+    if a.what == "clean":
+        sys.exit(add_clean())
     fixing = a.what == "setup"
     start = time.time()
     say("Director setup" + ("" if fixing else ": checking only, changing nothing"))
