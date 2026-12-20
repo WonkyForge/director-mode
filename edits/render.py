@@ -465,7 +465,11 @@ def join(items, segs, out):
     if not any(it["_x"] > 0 for it in items):
         lst = out.with_suffix(".txt")
         lst.write_text("".join(f"file '{s}'\n" for s in segs))
-        run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(out)])
+        # The picture is copied as it is. The sound is read and saved again, pinned to the picture's clock: copying it
+        # kept a sliver of silent lead-in from every piece (about 0.02 s each), so by the end of a video with many
+        # talking clips the voice ran most of a second behind the lips (found 2026-12-20 on a 35-clip video).
+        run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy",
+             "-af", "aresample=async=1000:first_pts=0", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(out)])
         return
     cmd, fc = ["ffmpeg", "-v", "error", "-y"], []
     for s in segs:
