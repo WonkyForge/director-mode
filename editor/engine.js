@@ -127,13 +127,17 @@
     tick: (el, k, q, len) => {
       const main = el.querySelector('.area:not(.ghost)'), ghost = el.querySelector('.area.ghost'), card = main.querySelector('.card'), from = ghost && ghost.querySelector('.card');
       const sm = p => p * p * (3 - 2 * p), T = 0.75;
-      if (card && from) {  // the same picture was on the page before: glide and grow from where it was, no second drop-in
+      const same = from && String(k.prev.img || '') === String(k.img || '');
+      if (card && same) {  // the same picture was on the page before: glide and grow from where it was, no second drop-in
         card.style.transform = ''; card.style.opacity = 1; from.style.transform = '';
         const a = from.getBoundingClientRect(), b = card.getBoundingClientRect(), sc = (el.getBoundingClientRect().width / 1920) || 1;
         const p = sm(clamp(q / T, 0, 1)), z = b.width ? a.width / b.width : 1, t0 = +(k.prev.tilt || 0), t1 = +k.tilt || 0;
         const dx = ((a.left + a.width / 2) - (b.left + b.width / 2)) / sc, dy = ((a.top + a.height / 2) - (b.top + b.height / 2)) / sc;
         card.style.transform = `translate(${dx * (1 - p)}px,${dy * (1 - p)}px) scale(${z + (1 - z) * p}) rotate(${t0 + (t1 - t0) * p}deg)`;
         from.style.visibility = 'hidden';
+      } else if (ghost) {  // a new picture on a page that stays: the old one fades away as the new one settles in, no drop
+        if (from) { from.style.transform = `rotate(${+(k.prev.tilt || 0)}deg)`; from.style.opacity = 1 - clamp(q / 0.35, 0, 1); }
+        if (card) { const p = sm(clamp((q - 0.15) / 0.55, 0, 1)); card.style.opacity = p; card.style.transform = `translateY(${(1 - p) * 14}px) rotate(${+k.tilt || 0}deg)`; }
       } else dropIn(card, q, +k.imgat || 0, +k.tilt || 0);
       if (ghost) {  // the old page's words fade away; its window closes while the new one opens
         ghost.querySelectorAll('.kick,.head,.pen,.grid').forEach(x => { x.style.opacity = 1 - clamp(q / 0.25, 0, 1); });
@@ -144,6 +148,7 @@
         el.querySelectorAll('.rim.opening').forEach(x => { x.style.opacity = o; });
       }
       const d = ghost ? 0.3 : 0;
+      ghost && ghost.querySelectorAll('.thumb').forEach(t => { t.style.transform = `rotate(${parseFloat(t.style.getPropertyValue('--r')) || 0}deg)`; });
       main.querySelectorAll('.thumb').forEach((t, i) => dropIn(t, q, (+k.imgat || 0) + i * (+k.gap || 0), parseFloat(t.style.getPropertyValue('--r')) || 0));
       const hd = main.querySelector('.head'), kk = main.querySelector('.kick');
       if (kk) kk.style.opacity = clamp((q - d) / 0.3, 0, 1);
