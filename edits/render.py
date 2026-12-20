@@ -208,10 +208,16 @@ def fx_piece(fx):
     return p
 
 
+def seek_frame(t):
+    """How far into a picture on top to start when it began before this clip: on a whole frame, a hair early.
+    (Written to 3 places, 3.5667 became 3.567, just past frame 107, so the page lost a frame and the clip under it flashed.)"""
+    return max(0.0, round(t * FPS) / FPS - 0.004)
+
+
 def fx_layer(fx, a, k, cur, cmd, fc, lo=0.0):
     """Lay a drawing-engine piece that starts a seconds into this segment over the picture so far (shown from lo on)."""
     mov = fx_piece(fx)
-    skip, t0 = max(0.0, -a), max(0.0, a)
+    skip, t0 = seek_frame(-a), max(0.0, a)
     cmd += ["-ss", f"{skip:.3f}", "-i", str(mov)]
     fc.append(f"[{k}:v]format=rgba,setpts=PTS-STARTPTS+{t0:.3f}/TB[o{k}];"
               f"[{cur}][o{k}]overlay=0:0:eof_action=pass:enable='gte(t,{max(t0, lo):.3f})'[v{k}]")
@@ -359,7 +365,7 @@ def segment(items, i):
              "d": d, "fi": fi, "fo": fo, "texts": [[tx, round(a, 3)] + ([round(lo[id(tx)], 3)] if id(tx) in lo else []) for tx, a in texts],
              "overs": [[ov, round(a, 3)] + ([round(lo[id(ov)], 3)] if id(ov) in lo else []) for ov, a in overs],
              # bump when the way Live Photo clips are made changes, so old pieces get re-made
-             "live_rule": 2 if it.get("live") or any(ov.get("live") for ov, _ in overs) else 0,
+             "seek_rule": 2, "live_rule": 2 if it.get("live") or any(ov.get("live") for ov, _ in overs) else 0,
              # words: re-made when the banner/caption look changes (lower third, 2026-12-03)
              "frames_rule": 1,
              **({"dip_in": pv["trans_color"]} if pv and pv.get("transition") == "black" and pv.get("trans_color") else {}),
@@ -407,7 +413,7 @@ def segment(items, i):
             mp4 = moving_video(B.proxy(ov["src"]), ov.get("in", 0), ov["len"], ov.get("motion"), look=look_of(ov))  # the proxy has normal (non-HDR) colors
         else:
             mp4 = picture(ov["src"], ov["len"], ov.get("motion") or {"start": {"x": 0, "y": 0, "w": 1}, "end": {"x": 0.06, "y": 0.06, "w": 0.88}}, ov.get("live"), look_of(ov))
-        skip = max(0.0, -a)
+        skip = seek_frame(-a)
         cmd += ["-ss", f"{skip:.3f}", "-i", str(mp4)]
         t0 = max(0.0, a)
         cf = color_filter(ov.get("color"))
@@ -419,7 +425,7 @@ def segment(items, i):
             continue
         if tx.get("type") in ANIM_TYPES:  # animated title: its own see-through video, does its own in and out
             mov = anim_title(tx)
-            skip = max(0.0, -a)
+            skip = seek_frame(-a)
             t0 = max(0.0, a)
             cmd += ["-ss", f"{skip:.3f}", "-i", str(mov)]
             fc.append(f"[{k}:v]format=rgba,setpts=PTS-STARTPTS+{t0:.3f}/TB[o{k}];"
