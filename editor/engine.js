@@ -77,6 +77,11 @@
     fields: [F.text('a', 'Place'), F.color('color', 'Words color'), F.color('bgc', 'Tag color'), F.color('pin', 'Pin color'), F.font(), F.size()],
     html: k => `<div class="pill" style="background:${esc(k.bgc)}"><svg viewBox="0 0 24 24"><path fill="${esc(k.pin)}" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><span>${esc(k.a)}</span></div>`,
     moves: [IN('slide', 0.5, {dir: 'left'}), OUT('fade', 0.4)]});
+  K('tag', {group: 'words', sub: 'Little labels', label: 'Color tag', row: 'words', len: 4, pos: {x: 0.5, y: 0.6},
+    set: {a: 'What happened next', color: '#1c1a10', bgc: '#F9B625', ff: ''},
+    fields: [F.text('a', 'Words'), F.color('color', 'Words color'), F.color('bgc', 'Tag color'), F.font(), F.size()],
+    html: k => `<div class="pill" style="background:${esc(k.bgc)}"><span>${esc(k.a)}</span></div>`,
+    moves: [IN('slide', 0.45, {dir: 'up'}), OUT('fade', 0.4)]});
   K('datestamp', {group: 'words', sub: 'Little labels', label: 'Date stamp', row: 'words', len: 4, pos: {x: 0.84, y: 0.1},
     set: {a: 'DEC 27 2025', color: '#ffb347', ff: '"Courier New",monospace'},
     fields: wordsFields(), html: k => `<div class="w">${esc(k.a)}</div>`, moves: [IN('flicker', 0.5), OUT('fade', 0.4)]});
@@ -1035,6 +1040,7 @@
     .fx-quote .q{font-size:62px;line-height:1.3;font-style:italic;font-weight:600}
     .fx-quote .who{font-size:34px;margin-top:22px;opacity:.7;font-family:Inter,system-ui,sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.1em}
     .fx-endscreen{font-weight:900;font-size:118px;white-space:normal;padding:0 8%}
+    .fx-tag .pill{display:inline-block;max-width:1500px;text-align:center;border-radius:14px;padding:16px 34px 18px;font-weight:800;font-size:58px;line-height:1.18;box-shadow:0 11px 32px rgba(0,0,0,.45)}
     .fx-location .pill{display:flex;align-items:center;gap:16px;border-radius:60px;padding:14px 32px 14px 20px;font-weight:800;font-size:50px;box-shadow:0 11px 32px rgba(0,0,0,.5)}
     .fx-location svg{width:52px;height:52px}
     .fx-datestamp{font-weight:700;font-size:54px;letter-spacing:.06em;text-shadow:0 0 11px rgba(255,140,0,.8)}
