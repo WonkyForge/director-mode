@@ -14,7 +14,10 @@ const S = +q.get('s') || 1;
 const R = document.getElementById('root');
 document.documentElement.style.width = document.body.style.width = W * S + 'px'; document.documentElement.style.height = document.body.style.height = H * S + 'px';
 Object.assign(R.style, {position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: `scale(${W * S / DW})`});
+window.FX_BASE = '../editor/';  // fonts that come with the app (editor/fonts)
+const ORIG = q.get('orig') || '';  // the project's Originals folder, for pictures inside a piece
+window.FX_IMG = n => ORIG + encodeURIComponent(n);
 const css = document.createElement('style'); css.textContent = fxCSS(); document.head.appendChild(css);
 window.MAP_BASE = '../editor/maps/';  // map outlines (editor/maps/outlines.js)
-window.show = async piece => { if (isMap(piece.what)) await mapsReady(); window.pose = buildFx(R, piece, DW, DH); await document.fonts.ready; return true; };
+window.show = async piece => { if (isMap(piece.what)) await mapsReady(); window.pose = buildFx(R, piece, DW, DH); await document.fonts.ready; await Promise.all([...document.images].map(i => i.decode().catch(() => 0))); await document.fonts.ready; window.pose(0); return true; };
 </script></body></html>

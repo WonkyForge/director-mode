@@ -82,6 +82,61 @@
     fields: [F.text('a', 'Words'), F.color('color', 'Words color'), F.color('bgc', 'Tag color'), F.font(), F.size()],
     html: k => `<div class="pill" style="background:${esc(k.bgc)}"><span>${esc(k.a)}</span></div>`,
     moves: [IN('slide', 0.45, {dir: 'up'}), OUT('fade', 0.4)]});
+  /* ---------------- Notebook pieces (a paper page, taped pictures, pen notes) ---------------- */
+  const imgURL = n => root.FX_IMG ? root.FX_IMG(n) : '/media/photo/' + encodeURIComponent(n) + '.jpg';
+  const penSpans = s => String(s ?? '').split('\n').map(line => `<span class="ln">${line.split(/(\s+)/).map(w => /^\s+$/.test(w) ? ' ' : w ? `<span class="pw">${chars(w).map(c => `<span class="pc">${esc(c)}</span>`).join('')}</span>` : '').join('')}</span>`).join('');
+  // write the pen letters in one by one, starting t0 seconds in; gives back the second it finishes
+  const penTick = (box, q, t0, step = 0.045) => {
+    const cs = box.querySelectorAll('.pc');
+    cs.forEach((c, i) => { const p = clamp((q - t0 - i * step) / 0.1, 0, 1); c.style.clipPath = p >= 1 ? '' : `inset(-30% ${(1 - p) * 105}% -30% -10%)`; });
+    const end = t0 + cs.length * step + 0.1, ul = box.querySelector('.pul path');
+    if (ul) { ul.style.strokeDashoffset = 1 - easeOut((q - end) / 0.35); ul.style.opacity = q > end ? 1 : 0; }
+    return end;
+  };
+  const PEN_UL = `<svg class="pul" viewBox="0 0 200 12"><path pathLength="1" d="M3 7 C 40 2, 70 10, 110 5 S 170 4, 197 8"/></svg>`;
+  const dropIn = (el, q, t0, tilt = 0) => { if (!el) return; const p = clamp((q - t0) / 0.45, 0, 1), e = easeOut(p); el.style.opacity = clamp((q - t0) / 0.15, 0, 1); el.style.transform = `translateY(${(1 - e) * -46}px) rotate(${tilt + (1 - e) * -5}deg) scale(${0.92 + 0.08 * e})`; };
+  // the window shows the video under the page: frame the clip so the person sits in it (a clip can only zoom in, so the window is big)
+  const WINS = {left: [96, 150, 640, 780], right: [1184, 150, 640, 780]};
+  const sheetFace = k => WINS[k.win] || null;
+  root.FX_SHEET_WINS = WINS;
+  K('sheet', {group: 'shapes', sub: 'Notebook', label: 'Notebook page', row: 'over', len: 5, full: true, pos: {x: 0.5, y: 0.5},
+    set: {bg: 'paper', win: 'left', img: '', tilt: 2, kick: '', head: '', note: '', noteat: 0.8, under: true, imgat: 0.15, gap: 0.09, phone: false},
+    fields: [F.select('bg', 'Page', [['paper', 'Dotted paper'], ['yellow', 'Yellow cover']]), F.select('win', 'Window to the video', [['left', 'Left'], ['right', 'Right'], ['none', 'None']]),
+      F.text('img', 'Picture (file names, | between)'), F.toggle('phone', 'Phone frame'), F.range('imgat', 'Picture drops in', 0, 10, 0.1, 'sec'), F.range('gap', 'Between pictures', 0, 3, 0.05, 'sec'), F.text('kick', 'Small label'), F.text('head', 'Headline'), F.lines('note', 'Pen note'), F.range('noteat', 'Note starts', 0, 10, 0.1, 'sec'), F.toggle('under', 'Underline the note')],
+    html: k => {
+      const w = sheetFace(k), r = 30, hole = w ? ` M${w[0] + r} ${w[1]} h${w[2] - 2 * r} a${r} ${r} 0 0 1 ${r} ${r} v${w[3] - 2 * r} a${r} ${r} 0 0 1 -${r} ${r} h-${w[2] - 2 * r} a${r} ${r} 0 0 1 -${r} -${r} v-${w[3] - 2 * r} a${r} ${r} 0 0 1 ${r} -${r} z` : '';
+      const imgs = String(k.img || '').split('|').map(x => x.trim()).filter(Boolean);
+      const area = !w ? [150, 80, 1620, 920] : k.win === 'left' ? [800, 90, 1030, 900] : [90, 90, 1030, 900];
+      const side = null;
+      const words = `${k.kick ? `<div class="kick">${esc(k.kick)}</div>` : ''}${k.head ? `<div class="head">${esc(k.head).replace(/\n/g, '<br>')}</div>` : ''}`;
+      const note = k.note ? `<div class="pen">${penSpans(k.note)}${k.under ? PEN_UL : ''}</div>` : '';
+      const pics = imgs.length > 1
+        ? `<div class="grid g${imgs.length <= 4 ? imgs.length : imgs.length <= 6 ? 3 : 4}">${imgs.map((n, i) => `<div class="thumb" data-i="${i}" style="--r:${((rnd(i, 3) - 0.5) * 5).toFixed(2)}deg"><img src="${esc(imgURL(n))}"></div>`).join('')}</div>`
+        : imgs.length ? `<div class="card${k.phone ? ' phone' : ''}"><i class="tape"></i><img src="${esc(imgURL(imgs[0]))}"></div>` : '';
+      return `<div class="pg ${k.bg === 'yellow' ? 'yel' : 'pap'}" style="clip-path:path(evenodd,'M0 0 H1920 V1080 H0 Z${hole}')"></div>
+        ${w ? `<div class="rim" style="left:${w[0]}px;top:${w[1]}px;width:${w[2]}px;height:${w[3]}px"></div>` : ''}
+        <div class="area${imgs.length ? '' : ' solo'}" style="left:${area[0]}px;top:${area[1]}px;width:${area[2]}px;height:${area[3]}px">${side ? '' : words}${pics}${side ? '' : note}</div>
+        ${side ? `<div class="side" style="left:${side[0]}px;top:${side[1]}px;width:${side[2]}px;height:${side[3]}px">${words}${note}</div>` : ''}`;
+    },
+    tick: (el, k, q, len) => {
+      dropIn(el.querySelector('.card'), q, +k.imgat || 0, +k.tilt || 0);
+      el.querySelectorAll('.thumb').forEach((t, i) => dropIn(t, q, (+k.imgat || 0) + i * (+k.gap || 0), parseFloat(t.style.getPropertyValue('--r')) || 0));
+      const hd = el.querySelector('.head'), kk = el.querySelector('.kick');
+      if (kk) kk.style.opacity = clamp(q / 0.3, 0, 1);
+      if (hd) { const p = easeOut(clamp((q - 0.08) / 0.5, 0, 1)); hd.style.opacity = p; hd.style.transform = `translateY(${(1 - p) * 26}px)`; }
+      penTick(el, q, +k.noteat || 0);
+    }, moves: []});
+  K('inknote', {group: 'words', sub: 'Notebook', label: 'Pen note', row: 'words', len: 4, pos: {x: 0.76, y: 0.3},
+    set: {a: 'the most important\nwork on the planet', color: '#2346b4', paper: true, tilt: 356, under: true},
+    fields: [F.lines('a', 'Words (one line per line)'), F.color('color', 'Pen color'), F.toggle('paper', 'On a paper scrap'), F.toggle('under', 'Underline'), F.dial('tilt', 'Tilt'), F.size()],
+    html: k => `<div class="scrap${k.paper ? ' on' : ''}" style="--pen:${esc(k.color)};transform:rotate(${(k.tilt || 0) > 180 ? k.tilt - 360 : k.tilt || 0}deg)">${k.paper ? '<i class="tape"></i>' : ''}<div class="pen">${penSpans(k.a)}${k.under ? PEN_UL : ''}</div></div>`,
+    tick: (el, k, q) => { penTick(el, q, k.paper ? 0.3 : 0.05); },
+    moves: [IN('pop', 0.35), OUT('fade', 0.35)]});
+  K('piccard', {group: 'shapes', sub: 'Notebook', label: 'Taped picture', row: 'over', len: 4, pos: {x: 0.77, y: 0.42},
+    set: {img: '', w: 30, tilt: 3, cap: ''},
+    fields: [F.text('img', 'Picture (file name)'), F.range('w', 'Width', 10, 80, 1, '%'), F.dial('tilt', 'Tilt'), F.text('cap', 'Words under it')],
+    html: k => `<div class="card" style="width:calc(var(--dw) * ${(+k.w || 30) / 100});transform:rotate(${(k.tilt || 0) > 180 ? k.tilt - 360 : k.tilt || 0}deg)"><i class="tape"></i>${k.img ? `<img src="${esc(imgURL(k.img))}">` : '<div style="height:200px"></div>'}${k.cap ? `<div class="cap">${esc(k.cap)}</div>` : ''}</div>`,
+    moves: [IN('drop', 0.5), OUT('fade', 0.35)]});
   K('datestamp', {group: 'words', sub: 'Little labels', label: 'Date stamp', row: 'words', len: 4, pos: {x: 0.84, y: 0.1},
     set: {a: 'DEC 27 2025', color: '#ffb347', ff: '"Courier New",monospace'},
     fields: wordsFields(), html: k => `<div class="w">${esc(k.a)}</div>`, moves: [IN('flicker', 0.5), OUT('fade', 0.4)]});
@@ -1036,6 +1091,39 @@
     .fx-writetitle{font-size:150px;text-shadow:0 6px 30px rgba(0,0,0,.6)}
     .fx-writetitle .ink{display:inline-block;padding:0 .15em}
     .fx-writetitle small,.fx-endscreen small{display:block;font-size:46px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;margin-top:22px;font-family:Inter,system-ui,sans-serif;opacity:.9}
+    @font-face{font-family:"FxHand";src:url("${root.FX_BASE || ''}fonts/covered-by-your-grace.ttf") format("truetype")}
+    @font-face{font-family:"FxSora";src:url("${root.FX_BASE || ''}fonts/sora.woff2") format("woff2");font-weight:100 800}
+    .fx-el .tape{position:absolute;top:-17px;left:50%;margin-left:-62px;width:124px;height:36px;background:rgba(255,255,255,.72);border-left:2px dashed rgba(17,17,17,.18);border-right:2px dashed rgba(17,17,17,.18);box-shadow:0 1px 0 rgba(17,17,17,.12);transform:rotate(-4deg)}
+    .fx-el .pen{font-family:"FxHand","Bradley Hand",cursive;color:var(--pen,#2346b4);font-size:76px;line-height:1.02;white-space:normal;text-align:center}
+    .fx-el .pen .ln{display:block}.fx-el .pen .pw,.fx-el .pen .pc{display:inline-block;white-space:pre}
+    .fx-el .pul{display:block;width:78%;margin:4px auto 0;overflow:visible}
+    .fx-el .pul path{fill:none;stroke:var(--pen,#2346b4);stroke-width:3.2;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1}
+    .fx-sheet{display:block !important;text-align:left;white-space:normal}
+    .fx-sheet .pg{position:absolute;inset:0}
+    .fx-sheet .pap{background-color:#fbf8f0;background-image:radial-gradient(rgba(17,17,17,.15) 1.7px,transparent 2px);background-size:38px 38px}
+    .fx-sheet .yel{background:#ffd000}
+    .fx-sheet .rim{position:absolute;border:5px solid #111;border-radius:30px;box-shadow:10px 12px 0 rgba(17,17,17,.14)}
+    .fx-sheet .area,.fx-sheet .side{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px}
+    .fx-sheet .side{align-items:flex-start;justify-content:flex-start;gap:16px}
+    .fx-sheet .kick{font:700 25px/1.2 Inter,system-ui,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#d34400;align-self:flex-start}
+    .fx-sheet .head{font:800 78px/1 "FxSora",Inter,sans-serif;letter-spacing:-.04em;color:#111;align-self:flex-start}
+    .fx-sheet .side .head{font-size:58px}
+    .fx-sheet .solo .head{font-size:120px;align-self:center;text-align:center}.fx-sheet .solo .kick{align-self:center}
+    .fx-sheet .side .pen{font-size:64px;text-align:left;transform:rotate(-3deg);margin-top:14px}
+    .fx-sheet .area .pen{transform:rotate(-3deg)}
+    .fx-sheet .solo .pen{font-size:170px}
+    .fx-sheet .card,.fx-piccard .card{position:relative;background:#fff;padding:20px 20px 18px;box-shadow:10px 12px 0 rgba(17,17,17,.16);flex:0 1 auto;min-height:0;display:flex;flex-direction:column}
+    .fx-sheet .card{max-width:100%;max-height:100%}
+    .fx-sheet .card img{display:block;max-width:100%;max-height:100%;min-height:0;object-fit:contain;flex:0 1 auto}
+    .fx-sheet .card.phone{padding:14px;border-radius:44px;background:#111}.fx-sheet .card.phone img{border-radius:32px}.fx-sheet .card.phone .tape{display:none}
+    .fx-sheet .grid{display:grid;gap:26px;width:100%}
+    .fx-sheet .g1{grid-template-columns:1fr}.fx-sheet .g2{grid-template-columns:repeat(2,1fr)}.fx-sheet .g3{grid-template-columns:repeat(3,1fr)}.fx-sheet .g4{grid-template-columns:repeat(4,1fr)}
+    .fx-sheet .thumb{background:#fff;padding:9px;box-shadow:6px 7px 0 rgba(17,17,17,.16)}
+    .fx-sheet .thumb img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:50% 0}
+    .fx-piccard .card img{display:block;width:100%}
+    .fx-piccard .cap{font:600 26px/1.2 Inter,system-ui,sans-serif;color:#4d4a45;padding-top:12px;white-space:normal}
+    .fx-inknote .scrap{position:relative;padding:6px 10px}.fx-inknote .pen{white-space:nowrap;font-size:66px}
+    .fx-inknote .scrap.on{background:#fff;padding:40px 44px 30px;box-shadow:8px 10px 0 rgba(17,17,17,.16)}
     .fx-quote .card{width:calc(var(--dw) * .66);white-space:normal;border-radius:22px;padding:44px 56px;box-shadow:0 22px 64px rgba(0,0,0,.55);text-align:left}
     .fx-quote .q{font-size:62px;line-height:1.3;font-style:italic;font-weight:600}
     .fx-quote .who{font-size:34px;margin-top:22px;opacity:.7;font-family:Inter,system-ui,sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.1em}

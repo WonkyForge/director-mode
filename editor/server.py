@@ -10,7 +10,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 ROOT = pathlib.Path(__file__).resolve().parent.parent  # the editor app
 EDITOR = ROOT / "editor"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css",
-         ".json": "application/json", ".mp4": "video/mp4", ".jpg": "image/jpeg", ".png": "image/png", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".svg": "image/svg+xml", ".otf": "font/otf"}
+         ".json": "application/json", ".mp4": "video/mp4", ".jpg": "image/jpeg", ".png": "image/png", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".svg": "image/svg+xml", ".otf": "font/otf", ".ttf": "font/ttf", ".woff2": "font/woff2"}
 lock = threading.Lock()
 sys.path.insert(0, str(ROOT / "edits"))
 import settings as S  # your name and music folder (settings.json)
@@ -248,7 +248,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send_file(EDITOR / p[1:])
             if p.startswith("/sounds/") and "/" not in p[8:] and (p.endswith(".mp3") or p.endswith(".json")):  # the free sounds that come with the app
                 return self.send_file(EDITOR / "sounds" / p[8:])
-            if p.startswith("/fonts/") and "/" not in p[7:] and p.endswith(".otf"):
+            if p.startswith("/fonts/") and "/" not in p[7:] and p.endswith((".otf", ".ttf", ".woff2")):
                 return self.send_file(EDITOR / "fonts" / p[7:])
             if p.startswith("/media/preview/"):
                 return self.send_file(safe(WORK / "preview", p[len("/media/preview/"):]))

@@ -4,7 +4,7 @@ Run:  "$(python3 edits/tools.py python)" edits/render.py video1   (AVE_PROJECT=<
 Each piece is rendered on its own and remembered, so after small changes only the changed
 pieces are re-made. Then the pieces are joined (with any crossfades) and the music is mixed in.
 """
-import sys, os, re, json, math, hashlib, pathlib, datetime, shutil
+import sys, os, re, json, math, hashlib, pathlib, datetime, shutil, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build as B
@@ -182,7 +182,9 @@ def fx_piece(fx):
     Opens edits/engine.html in a hidden browser, poses the piece at every frame and saves the pictures.
     The preview draws it with the same engine.js, so the two match."""
     eng = (B.ROOT / "editor" / "engine.js").read_text()
-    p = B.WORK / "fx_pieces" / f"{h([fx, eng, W, H])}.mov"
+    pics = [str(B.MEDIA / n.strip()) for n in str((fx.get("set") or {}).get("img") or "").split("|") if n.strip()]  # pictures inside a piece: re-made if one changes
+    stamp = [[x, os.path.getmtime(x) if os.path.exists(x) else 0] for x in pics]
+    p = B.WORK / "fx_pieces" / f"{h([fx, eng, W, H] + ([stamp] if stamp else []))}.mov"
     if B.reuse(p):
         return p
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -195,7 +197,7 @@ def fx_piece(fx):
     with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
         br = pw.chromium.launch(args=["--mute-audio"])
         pg = br.new_page(viewport={"width": round(W * sc), "height": round(H * sc)})
-        pg.goto((B.ROOT / "edits" / "engine.html").as_uri() + f"?w={W}&h={H}&s={sc}")
+        pg.goto((B.ROOT / "edits" / "engine.html").as_uri() + f"?w={W}&h={H}&s={sc}&orig={urllib.parse.quote(B.MEDIA.as_uri() + '/', safe='')}")
         pg.evaluate("p => show(p)", fx)
         for f in range(n):
             pg.evaluate(f"pose({f / FPS})")
