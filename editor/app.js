@@ -1768,7 +1768,7 @@ function fitCanvas(c, src) {  // same rule as the finished video: wide photos fi
   c.querySelector('.bg').style.display = cover ? 'none' : 'block';
 }
 function applyMotion(c, m, p) {
-  const a = m.start, b = m.end, q = clamp(p, 0, 1);
+  const a = m.start, b = m.end, q0 = clamp(p, 0, 1), q = m.ease === 'smooth' ? (1 - Math.cos(Math.PI * q0)) / 2 : q0;  // same S curve as render.py ease_q()
   const x = a.x + (b.x - a.x) * q, y = a.y + (b.y - a.y) * q, w = a.w + (b.w - a.w) * q, s = 1 / w;
   c.style.transform = `translate(${-x * s * 100}%, ${-y * s * 100}%) scale(${s})`;
 }

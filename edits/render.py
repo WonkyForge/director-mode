@@ -42,6 +42,12 @@ def look_of(o):
     return {k: o[k] for k in ("fit", "focus") if o.get(k)}
 
 
+def ease_q(q, m):
+    """How far along a move is. "ease": "smooth" starts gently, speeds up, and settles gently (an S curve,
+    like fading music in and out), the same curve as the editor's preview. Without it the move keeps one even pace."""
+    return f"((1-cos(PI*{q}))/2)" if m.get("ease") == "smooth" else q
+
+
 def motion_rect(src, dur, m, look=None):
     """Slow move from the start box to the end box (boxes are x, y, w parts of the 16:9 frame)."""
     p = B.WORK / "motion2" / f"{h([src, dur, m] + ([W, H, look] if (W, H) != (1920, 1080) or look else []))}.mp4"
@@ -54,7 +60,7 @@ def motion_rect(src, dur, m, look=None):
     canvas_f = canvas(w, hh, BW, BH, look)
     n = max(1, int(round(dur * FPS)))
     a, b = m["start"], m["end"]
-    q = f"(on/{max(1, n - 1)})"
+    q = ease_q(f"(on/{max(1, n - 1)})", m)
     lerp = lambda k: f"({a[k]}+({b[k]}-{a[k]})*{q})"
     z, x, y = f"1/{lerp('w')}", f"{lerp('x')}*iw", f"{lerp('y')}*ih"
     vf = f"{canvas_f},zoompan=z='{z}':x='{x}':y='{y}':d={n}:s={W}x{H}:fps={FPS},format=yuv420p"
@@ -94,7 +100,7 @@ def moving_video(path, start, dur, m, live_dur=None, look=None):
     canvas_f = canvas(w, hh, BW, BH, look)
     n = max(1, int(round(dur * FPS)))
     a, b = m["start"], m["end"]
-    q = f"(on/{max(1, n - 1)})"
+    q = ease_q(f"(on/{max(1, n - 1)})", m)
     lerp = lambda k: f"({a[k]}+({b[k]}-{a[k]})*{q})"
     pre = ""
     if live_dur:
