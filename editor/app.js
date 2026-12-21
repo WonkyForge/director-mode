@@ -886,7 +886,7 @@ const WORD_KINDS = () => [['caption', 'Caption', 'New caption'], ['banner', 'Sec
   ...Object.entries(window.TITLE_STYLES || {}).map(([v, st]) => ['anim:' + v, st.label.replace(/\s*\(.*\)$/, ''), (st.defaults[1] || st.defaults[0] || '').slice(0, 18)])];
 function renderEffects() {
   $('#gtabs').innerHTML = FX_KINDS.filter(k => !k.soon).map(k => `<button data-gtab="${k.id}" class="${k.id === fxTab ? 'on' : ''}${k.soon ? ' soon' : ''}"><i>${k.ic}</i>${k.name}</button>`).join('');
-  const k = FX_KINDS.find(x => x.id === fxTab), g = $('#libGrid'), pic = (LIB.photos[0] && thumbURL(LIB.photos[0].name)) || '';
+  const k = FX_KINDS.find(x => x.id === fxTab), g = $('#libGrid'), pic = '';  // tiles show Director's own sample scene (style.css), never a picture from the person's project
   const tileHTML = (fx, name, inner, sub = '') => `<div class="fxt" draggable="true" data-fx="${esc(fx)}" title="Drag onto a clip on the timeline"><div class="fpv"${pic ? ` style="background-image:url('${pic}')"` : ''}>${inner}</div><div class="fname">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ''}</div></div>`;
   let h = '';
   const fxGroup = grp => { let out = '', last = ''; Object.values(window.FX_KINDS || {}).filter(x => x.group === grp).forEach(x => { if (x.sub !== last) { out += `<div class="fxHead">${esc(x.sub)}</div>`; last = x.sub; } out += tileHTML('fx:' + x.id, x.label, `<div class="fxmini" data-k="${x.id}"></div>`); }); return out; };
