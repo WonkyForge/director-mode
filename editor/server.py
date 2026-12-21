@@ -312,7 +312,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/version":  # the editor asks this every second to see if anyone else changed the file
                 f = safe(EDITS, q.get("name", ["video1"])[0] + ".json")
                 return self.send_json({"version": str(f.stat().st_mtime_ns) if f.exists() else "", "project": PROJ.name,
-                                       "claude": working.now(PROJ.work)})
+                                       "claude": working.now(PROJ.work), "code": code_stamp()})
             if p == "/api/projects":  # the videos in the open project
                 return self.send_json(PROJ.video_names())
             if p == "/api/cover":  # a small picture for a video (or a whole project) in My Projects
@@ -895,6 +895,12 @@ class LiveClaude:
 
 LIVE_CLAUDE = {}
 LIVE_LOCK = threading.Lock()
+
+
+def code_stamp():
+    """When the editor's own page code last changed, so an open window can pick up new code by itself."""
+    here = pathlib.Path(__file__).resolve().parent
+    return str(max(f.stat().st_mtime_ns for f in [here / "index.html", *here.glob("*.js"), *here.glob("*.css")]))
 
 
 def close_quiet_claudes():

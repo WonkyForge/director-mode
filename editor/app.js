@@ -545,6 +545,8 @@ async function checkNow(force, mine) {
   let vr;
   try { vr = await fetch('/api/version?name=' + NAME).then(r => r.json()); v = vr.version; } catch (e) { return; }
   if (!!vr.claude !== !!outsideBusy) await setOutside(vr.claude);
+  // Director's own code changed (an update, or Claude changed the editor): reload at a quiet moment
+  if (vr.code) { if (!CODE) CODE = vr.code; else if (vr.code !== CODE && !playing && !locked() && !busyHere() && !saveTimer) { status('Director was updated. Reloading…'); location.reload(); return; } }
   // this video's file was removed (say, a Tall copy put in the Trash): open the project's other video instead
   if (!v && VERSION && vr.project === OPEN_PROJECT) { status('This video was removed. Opening the other one…'); location.replace('/'); return; }
   // Claude (or another window) opened a different project: show that one
@@ -3043,7 +3045,7 @@ function chatContext() {
 /* While Claude works, the timeline is locked (2026-12-20): you can still play, move the red line, scroll and
    zoom, and ask for more. Each new ask waits its turn, with the red line and pins as they were when you asked.
    The same lock shows when a Claude outside Director (Claude Code) says it's working: .helper/claude-working.json. */
-let askQueue = [], outsideBusy = null;
+let askQueue = [], outsideBusy = null, CODE = null;
 const locked = () => claudeBusy || !!outsideBusy;
 function showLock() {
   const on = locked(); document.body.classList.toggle('claudeLock', on);
