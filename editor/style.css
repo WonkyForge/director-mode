@@ -818,3 +818,5 @@ body.simple:not(.insProj) #viewerWrap{padding-right:384px}
 #setBox .setLink { margin: 4px 0 12px; font-size: 13px; line-height: 1.4; }
 #setBox .setLink a { font-weight: 700; color: inherit; margin-right: 6px; }
 #setBox .setLink span { opacity: 0.75; }
+
+.mtools .mease{display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;white-space:nowrap}

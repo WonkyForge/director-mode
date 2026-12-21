@@ -708,7 +708,7 @@
     }, moves: [IN('fade', 0.5), OUT('fade', 0.4)]});
   // Darken one side so words beside a person pop. It fades in with the same soft curve as a slide, and it's
   // darkest at the very edge, so if the person slid past the end of their video, that edge goes black.
-  K('shade', {group: 'shapes', sub: 'Stickers', label: 'Darken one side', row: 'over', len: 4, full: true, pos: {x: 0.5, y: 0.5},
+  K('shade', {group: 'shapes', sub: 'Panels', label: 'Darken one side', row: 'over', len: 4, full: true, pos: {x: 0.5, y: 0.5},
     set: {side: 'right', dark: 0.6, from: 0.42, fin: 1.8},
     fields: [F.select('side', 'Side', [['right', 'Right'], ['left', 'Left']]), F.range('dark', 'How dark', 0.2, 0.95, 0.05, 'pct'),
       F.range('from', 'Starts at', 0.1, 0.8, 0.02, 'pct', ['edge of frame', 'middle']), F.range('fin', 'Fades in over', 0, 3, 0.1, 'sec', ['at once', 'slowly'])],
@@ -722,7 +722,7 @@
     }, moves: [OUT('fade', 0.5)]});
   // sliding wall: a solid color panel that slides in from one side (2026-12-20). Used with a face slide-over:
   // the wall travels twice as far as the face in the same time, on the same S curve, so it covers the empty side.
-  K('wall', {group: 'shapes', sub: 'Stickers', label: 'Sliding wall', row: 'over', len: 4, full: true, pos: {x: 0.5, y: 0.5},
+  K('wall', {group: 'shapes', sub: 'Panels', label: 'Sliding wall', row: 'over', len: 4, full: true, pos: {x: 0.5, y: 0.5},
     set: {side: 'right', color: '#ffd000', w: 0.4, fin: 1.8},
     fields: [F.select('side', 'Side', [['right', 'Right'], ['left', 'Left']]), F.color('color', 'Color'),
       F.range('w', 'How wide', 0.1, 0.9, 0.02, 'pct', ['thin', 'most of the frame']), F.range('fin', 'Slides in over', 0, 3, 0.1, 'sec', ['at once', 'slowly'])],
@@ -734,7 +734,7 @@
       w.style.left = left ? '0' : 'auto'; w.style.right = left ? 'auto' : '0';
       w.style.boxShadow = `${left ? 8 : -8}px 0 28px rgba(0,0,0,.22)`;
       w.style.transform = `translateX(${(1 - e) * (left ? -102 : 102)}%)`;
-    }, moves: [OUT('fade', 0.3)]});
+    }, moves: []});  // no fade out: it ends on the cut and the next screen simply replaces it
   // countdown: Mark asked for more ways to show it (behind it, colors, font, look)
   K('countdown', {group: 'shapes', sub: 'Counters', label: 'Countdown', row: 'over', len: 3, pos: {x: 0.5, y: 0.5},
     set: {from: '3', look: 'circle', color: '#FFD23F', tcol: '#111111', bg: 'see', bgc: '#111111', ff: ''},

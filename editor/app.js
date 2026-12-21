@@ -2755,6 +2755,7 @@ function openMotion(it, k) {  // k: an Over piece's id, or null for the item its
   const isClip = k === null && it.kind === 'clip';
   obj.motion = obj.motion || (isClip ? MOVES.still() : MOVES.in());
   mTarget = {it, k, obj};
+  $('#mEase').checked = obj.motion.ease === 'smooth';
   const can = $('#mCanvas'); can.innerHTML = '';
   let w;
   if (isClip) {
@@ -2787,7 +2788,8 @@ for (const [id, key] of [['#boxStart', 'start'], ['#boxEnd', 'end']]) {
     addEventListener('pointermove', move); addEventListener('pointerup', up);
   });
 }
-document.querySelectorAll('[data-m]').forEach(b => b.closest('.mtools') && b.addEventListener('click', () => { mTarget.obj.motion = MOVES[b.dataset.m](); drawBoxes(); renderFrame(); changed(); }));
+document.querySelectorAll('[data-m]').forEach(b => b.closest('.mtools') && b.addEventListener('click', () => { mTarget.obj.motion = {...MOVES[b.dataset.m](), ...($('#mEase').checked ? {ease: 'smooth'} : {})}; drawBoxes(); renderFrame(); changed(); }));
+$('#mEase').onchange = e => { const m = mTarget.obj.motion; if (e.target.checked) m.ease = 'smooth'; else delete m.ease; renderFrame(); changed(); };
 $('#mSwap').onclick = () => { const m = mTarget.obj.motion; [m.start, m.end] = [m.end, m.start]; drawBoxes(); renderFrame(); changed(); };
 $('#mPlay').onclick = () => {
   const c = $('#mCanvas')._c, m = mTarget.obj.motion, d = (mTarget.k === null ? mTarget.it._dur : mTarget.obj.len) * 1000;
