@@ -654,6 +654,16 @@ def busy():
     return code == 0
 
 
+def my_changes_note():
+    """The person's own list of changes (my-changes.md, never part of an update): how many, by name."""
+    sys.path.insert(0, str(ROOT / "edits"))
+    try:
+        import mychanges
+        return [e["name"] for e in mychanges.entries()]
+    except Exception:
+        return []
+
+
 def update():
     say("Director: getting the newest version")
     if not shutil.which("git") or run(["git", "--version"])[0]:
@@ -691,6 +701,8 @@ def update():
             git("merge", "--abort")
             say("CLASH: The update and your own changes both changed the same part of: " + ", ".join(clash or ["(unknown)"]))
             say("Nothing was changed. SETUP.md (Updating) says how Claude can fit them together.")
+            if my_changes_note():
+                say("    my-changes.md says what each of your changes is for, so they can be kept.")
             return 2
     except RuntimeError as e:
         say(f"NEEDS ATTENTION: {e}")
@@ -699,19 +711,24 @@ def update():
     for line in coming[:15]:
         say("      " + line.split(" ", 1)[-1])
     changed = git("diff", "--name-only", before, "HEAD")[1].splitlines()
-    say()
-    say("Checking that everything the new version needs is here...")
-    code, out = run([sys.executable, str(ROOT / "setup.py"), "--skip-claude", "--skip-skill"], timeout=3600)
-    print(out.strip().splitlines()[-1] if out.strip() else "", flush=True)
-    if any(f.startswith("app/") for f in changed) and shutil.which("swiftc"):
-        run(["/bin/zsh", str(ROOT / "app" / "make-app.sh")], timeout=600)
-    retire_old_name()
-    if check_skill()[0]:  # only if it points to this copy
-        fix_skill()  # the note that teaches Claude about the editor may have changed too
+    if not os.environ.get("AVE_UPDATE_TEST"):  # the update test only checks the merge and the notes
+        say()
+        say("Checking that everything the new version needs is here...")
+        code, out = run([sys.executable, str(ROOT / "setup.py"), "--skip-claude", "--skip-skill"], timeout=3600)
+        print(out.strip().splitlines()[-1] if out.strip() else "", flush=True)
+        if any(f.startswith("app/") for f in changed) and shutil.which("swiftc"):
+            run(["/bin/zsh", str(ROOT / "app" / "make-app.sh")], timeout=600)
+        retire_old_name()
+        if check_skill()[0]:  # only if it points to this copy
+            fix_skill()  # the note that teaches Claude about the editor may have changed too
     try:
         ver = json.loads((ROOT / "version.json").read_text()).get("version")
     except (OSError, ValueError):
         ver = None
+    mine = my_changes_note()
+    if mine:
+        say(f"YOUR CHANGES: {len(mine)} change(s) of your own are listed in my-changes.md: " + "; ".join(mine))
+        say("    Claude: check each one still works, and put back any the update dropped (SETUP.md, Updating).")
     say(f"UPDATED{' to version ' + ver if ver else ''}: Quit the Director app and open it again to use the new version.")
     return 0
 

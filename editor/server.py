@@ -14,7 +14,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 lock = threading.Lock()
 sys.path.insert(0, str(ROOT / "edits"))
 import settings as S  # your name and music folder (settings.json)
-import paths, archive, tools, space, pieces, storyboard
+import paths, archive, tools, space, pieces, storyboard, share, working
 import build as B
 PORT = S.PORT  # 4849, or AVE_PORT for tests
 
@@ -227,6 +227,19 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Location", "/" + ("?p=" + video if video else ""))
                 self.end_headers()
                 return
+            if p == "/changes":  # shared changes: ones built into Director, and ones sent here (edits/share.py)
+                return self.send_file(EDITOR / "changes.html")
+            if p == "/api/changes":
+                return self.send_json({"changes": share.cards(), "kinds": share.KINDS})
+            if p.startswith("/changes/file/"):  # a shared change's demo clip or poster
+                parts = p[len("/changes/file/"):].split("/")
+                if len(parts) == 3 and parts[0] in ("in", "inbox") and parts[2] in ("demo.mp4", "poster.jpg"):
+                    base = share.PAGE if parts[0] == "in" else share.INBOX
+                    try:
+                        return self.send_file(safe(base, parts[1] + "/" + parts[2]))
+                    except ValueError:
+                        pass
+                return self.send_error(404)
             if p == "/storyboard":  # the shot list a person reads and OKs before a video is built (edits/storyboard.py)
                 return self.send_file(EDITOR / "storyboard.html")
             if p == "/api/storyboard":  # every storyboard in a project (the open one unless "folder" names another)
@@ -298,7 +311,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(auto_color(q.get("src", [""])[0], float(q.get("a", ["0"])[0]), float(q.get("b", ["0"])[0])))
             if p == "/api/version":  # the editor asks this every second to see if anyone else changed the file
                 f = safe(EDITS, q.get("name", ["video1"])[0] + ".json")
-                return self.send_json({"version": str(f.stat().st_mtime_ns) if f.exists() else "", "project": PROJ.name})
+                return self.send_json({"version": str(f.stat().st_mtime_ns) if f.exists() else "", "project": PROJ.name,
+                                       "claude": working.now(PROJ.work)})
             if p == "/api/projects":  # the videos in the open project
                 return self.send_json(PROJ.video_names())
             if p == "/api/cover":  # a small picture for a video (or a whole project) in My Projects
@@ -401,6 +415,9 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 new, made = paths.shape_copy(PROJ, name, shape)
             return self.send_json({"name": new, "made": made})
+        if u.path == "/api/claude-working":  # the Unlock button: a Claude outside Director stopped without saying so
+            working.stop(PROJ.work)
+            return self.send_json({"ok": True})
         if u.path == "/api/chat-warm":
             name = q.get("name", [""])[0]
             if re.fullmatch(r"[\w-]+", name):

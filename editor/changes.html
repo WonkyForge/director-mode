@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared changes</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+/* Shared changes: things people added to their own Director and shared, each with a short clip of it working.
+   Built-in ones come to everyone with updates; ones sent here wait until the owner says yes.
+   Same paper look as the storyboard page. Only fonts that come with every Mac. */
+:root { --paper: #efe9dc; --ink: #1d1b18; --soft: #6d665a; --line: #1d1b18; --mark: #c8371f; --card: #fbf8f1;
+  --head: "Avenir Next Condensed", "Arial Narrow", sans-serif; --text: "Iowan Old Style", Palatino, Georgia, serif; }
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body { margin: 0; color: var(--ink); font: 17px/1.45 var(--text); padding: 0 28px 120px; }
+button { font: inherit; color: inherit; }
+nav.back { position: sticky; top: 0; z-index: 5; margin: 0 -28px; padding: 9px 28px; background: var(--paper); border-bottom: 2px solid var(--line); }
+nav.back a { font: 800 16px var(--head); letter-spacing: 1px; text-transform: uppercase; color: var(--ink); text-decoration: none; border: 2px solid var(--line); padding: 3px 12px; display: inline-block; }
+nav.back a:hover, nav.back a:focus-visible { background: var(--ink); color: var(--paper); }
+header.top { padding: 26px 0 16px; border-bottom: 3px solid var(--line); display: grid; grid-template-columns: 1fr minmax(260px, 420px); gap: 18px 40px; align-items: end; }
+header.top h1 { font: 800 64px/0.9 var(--head); letter-spacing: -1px; margin: 0; text-transform: uppercase; }
+header.top .sub { margin: 10px 0 0; font-size: 19px; max-width: 34em; }
+.how { border: 2px solid var(--line); background: var(--card); padding: 14px 16px; font-size: 16px; }
+.how p { margin: 0 0 8px; }
+.how p:last-child { margin: 0; }
+.how b { font: 700 15px var(--head); letter-spacing: 1px; text-transform: uppercase; }
+.how q { font-style: italic; }
+.kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 0; }
+.kinds button { background: none; border: 2px solid var(--line); padding: 3px 12px; font: 600 15px var(--head); letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+.kinds button.on { background: var(--ink); color: var(--paper); }
+h2 { font: 800 30px/1 var(--head); text-transform: uppercase; margin: 44px 0 4px; }
+h2 + .note { margin: 0 0 18px; color: var(--soft); max-width: 46em; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 26px; }
+.card { background: var(--card); border: 2px solid var(--line); display: flex; flex-direction: column; }
+.card .clip { aspect-ratio: 16 / 9; background: var(--ink); border-bottom: 2px solid var(--line); }
+.card video, .card img { width: 100%; height: 100%; display: block; object-fit: contain; background: var(--ink); }
+.card .noclip { width: 100%; height: 100%; display: grid; place-items: center; color: var(--paper); font: 600 15px var(--head); letter-spacing: 1px; text-transform: uppercase; }
+.card .body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.tag { align-self: flex-start; font: 700 13px var(--head); letter-spacing: 1.5px; text-transform: uppercase; color: var(--mark); border: 2px solid currentColor; padding: 0 8px; }
+.card h3 { font: 800 25px/1.05 var(--head); margin: 0; text-transform: uppercase; }
+.card p { margin: 0; }
+.card .meta { margin-top: auto; padding-top: 6px; font-size: 14px; color: var(--soft); }
+.card button.ask { margin-top: 4px; align-self: flex-start; background: var(--ink); color: var(--paper); border: 0; padding: 7px 14px; font: 600 15px var(--head); letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+.card button.ask:hover, .card button.ask:focus-visible { background: var(--mark); }
+.inbox .card { border-style: dashed; }
+.empty { margin: 50px 0; font-size: 20px; max-width: 34em; }
+@media (max-width: 760px) { header.top { grid-template-columns: 1fr; } header.top h1 { font-size: 46px; } body { padding: 0 16px 80px; } nav.back { margin: 0 -16px; padding: 9px 16px; } .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<nav class="back"><a href="/">&larr; Back to the editor</a></nav>
+<header class="top">
+  <div>
+    <h1>Shared changes</h1>
+    <p class="sub">Things people added to their own Director and loved enough to share. Each one has a short clip of it working.</p>
+  </div>
+  <div class="how">
+    <p><b>Share one of yours.</b> Tell Claude <q>share this change.</q> It makes a short clip of the change working and a file you can send.</p>
+    <p><b>Your changes are safe.</b> Claude keeps a list of every change you ask for. Updates never erase them.</p>
+  </div>
+</header>
+<div class="kinds" id="kinds" role="group" aria-label="Show only one kind"></div>
+<main id="list"><p class="empty">Loading&hellip;</p></main>
+<script>
+(async function () {
+  const list = document.getElementById('list'), kindsEl = document.getElementById('kinds');
+  let data;
+  try { data = await (await fetch('/api/changes')).json(); }
+  catch (e) { list.innerHTML = '<p class="empty">Couldn\u2019t load the shared changes. Is the editor running?</p>'; return; }
+  const all = data.changes || [];
+  let show = 'all';
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  function card(c) {
+    const box = el('article', 'card');
+    const clip = el('div', 'clip');
+    const file = n => `/changes/file/${c.where}/${encodeURIComponent(c.name)}/${n}`;
+    if (c.demo) {
+      const v = el('video'); v.controls = true; v.preload = 'none'; v.playsInline = true;
+      if (c.poster) v.poster = file('poster.jpg');
+      v.src = file('demo.mp4'); v.setAttribute('aria-label', 'A short clip of ' + c.title + ' working');
+      clip.append(v);
+    } else clip.append(el('div', 'noclip', 'No clip yet'));
+    const body = el('div', 'body');
+    body.append(el('span', 'tag', c.kind_label), el('h3', '', c.title), el('p', '', c.what));
+    const bits = [];
+    if (c.by) bits.push('Shared by ' + c.by);
+    if (c.where === 'in') bits.push(c.in_since ? 'In Director since version ' + c.in_since : 'In Director');
+    else bits.push('Sent ' + (c.shared || '') + ', not built in yet');
+    body.append(el('p', 'meta', bits.join(' \u00b7 ')));
+    if (c.where === 'inbox') {
+      const b = el('button', 'ask', 'Copy the ask for Claude');
+      b.addEventListener('click', async () => {
+        const ask = `Please read the shared change "${c.title}" (changes/inbox/${c.name}/recipe.md in my Director folder). ` +
+          `Tell me in plain words what it would change, and add it to my Director if I say yes.`;
+        try { await navigator.clipboard.writeText(ask); b.textContent = 'Copied. Paste it to Claude'; }
+        catch (e) { b.textContent = 'Couldn\u2019t copy'; }
+      });
+      body.append(b);
+    }
+    box.append(clip, body);
+    return box;
+  }
+
+  function draw() {
+    list.innerHTML = '';
+    const pick = all.filter(c => show === 'all' || c.kind === show);
+    const inbox = pick.filter(c => c.where === 'inbox'), built = pick.filter(c => c.where === 'in');
+    if (!all.length) { list.append(el('p', 'empty', 'Nothing shared yet. When you love a change you made, tell Claude \u201cshare this change.\u201d')); return; }
+    if (inbox.length) {
+      const sec = el('section', 'inbox');
+      sec.append(el('h2', '', 'Sent to you'), el('p', 'note', 'Someone shared these with you. They aren\u2019t in your Director yet. Ask Claude to look at one first: it tells you what it would change, and builds it only if you say yes.'));
+      const g = el('div', 'grid'); inbox.forEach(c => g.append(card(c))); sec.append(g); list.append(sec);
+    }
+    if (built.length) {
+      const sec = el('section');
+      sec.append(el('h2', '', 'In Director'), el('p', 'note', 'These came from someone\u2019s own copy and are now part of Director for everyone.'));
+      const g = el('div', 'grid'); built.forEach(c => g.append(card(c))); sec.append(g); list.append(sec);
+    }
+    if (!pick.length) list.append(el('p', 'empty', 'None of that kind yet.'));
+  }
+
+  const present = [...new Set(all.map(c => c.kind))];
+  const kinds = [['all', 'All']].concat(Object.entries(data.kinds || {}).filter(([k]) => present.includes(k)));
+  if (kinds.length > 2) kinds.forEach(([k, label]) => {
+    const b = el('button', k === show ? 'on' : '', label);
+    b.setAttribute('aria-pressed', k === show);
+    b.addEventListener('click', () => { show = k; kindsEl.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); draw(); });
+    kindsEl.append(b);
+  });
+  draw();
+})();
+</script>
+</body>
+</html>

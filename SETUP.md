@@ -35,11 +35,11 @@ A Mac with macOS 13 or newer and about 3 GB free. `setup.py` gets the rest:
 
 ## Updating
 When they ask to update the editor (or get the newest version), run `python3 setup.py update`. It saves their own changes to the editor first (as "My changes"), brings in the new version, checks that any new helper programs are there, and ends with one of:
-- `UPDATED`: tell them in a sentence or two what's new (version.json has it in plain words, under the new version number), and to quit and reopen the Director app.
+- `UPDATED`: tell them in a sentence or two what's new (version.json has it in plain words, under the new version number), and to quit and reopen the Director app. If it also says `YOUR CHANGES`, check each of their own changes still works, as GUIDE.md says under "Changing Director itself".
 - `ALL SET`: they already have the newest version.
-- `CLASH`: the update and their own changes changed the same lines, so nothing was changed. Fit them together: run `git merge origin/main` in the editor folder, open each file it names, and keep both the update and what their change was for. If you can't tell what they'd want, ask them in plain words. Then `git add -A && git commit --no-edit` and run `python3 setup.py update` again. If it gets messy, `git merge --abort` puts everything back.
+- `CLASH`: the update and their own changes changed the same lines, so nothing was changed. Fit them together: run `git merge origin/main` in the editor folder, open each file it names, and keep both the update and what their change was for (my-changes.md says what each of their changes is for). If you can't tell what they'd want, ask them in plain words. Then `git add -A && git commit --no-edit` and run `python3 setup.py update` again. If it gets messy, `git merge --abort` puts everything back.
 - `NEEDS ATTENTION`: read the message and help.
-Their settings, My style notes, music, projects and videos are never part of an update.
+Their settings, My style notes, their list of changes (my-changes.md), music, projects and videos are never part of an update. `python3 tests/update_test.py` checks this promise in a pretend copy.
 
 ## Checking later
 `python3 setup.py check` looks at everything and changes nothing. `.tools/setup-status.json` has the last result. To start over, delete the `.tools` folder and run setup again.

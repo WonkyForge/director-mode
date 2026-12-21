@@ -18,7 +18,12 @@ settings.json
 music/
 .tools/
 my-style.txt
+my-changes.md
+# changes someone packed to share, and shared changes sent here that aren't built in yet
+.share/
+changes/inbox/
 NOTES.md
 
 # the town list (GeoNames) is downloaded by setup on each Mac, not kept in git
 editor/maps/places.txt
+!changes/gallery/*/demo.mp4

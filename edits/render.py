@@ -43,9 +43,10 @@ def look_of(o):
 
 
 def ease_q(q, m):
-    """How far along a move is. "ease": "smooth" starts gently, speeds up, and settles gently (an S curve,
-    like fading music in and out), the same curve as the editor's preview. Without it the move keeps one even pace."""
-    return f"((1-cos(PI*{q}))/2)" if m.get("ease") == "smooth" else q
+    """How far along a move is. "ease": "smooth" starts gently, speeds up, and settles gently (a soft S curve with
+    no push at either end, like fading music in and out), the same curve as the editor's preview and engine.js easeSoft.
+    Without it the move keeps one even pace."""
+    return f"({q}*{q}*{q}*({q}*(6*{q}-15)+10))" if m.get("ease") == "smooth" else q
 
 
 def motion_rect(src, dur, m, look=None):

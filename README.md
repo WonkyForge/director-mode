@@ -34,6 +34,7 @@ When it's done you'll have a **Director** app in your Applications folder. Drag 
 2. Tell Claude about it. The Code tab works best, or click **Talk to Claude** in the editor. Claude asks a few questions, one at a time: what the video is for, who will watch it, how long, and the feel you want. If you have a video you love the look of, share the link.
 3. Point Claude at your folder. Claude copies the files in (your folder is never changed) and builds a first draft. A few minutes is normal.
 4. Watch it in the editor and tell Claude what to change. While you talk or type to Claude, click a spot on the timeline and Claude knows exactly where you mean ("cut this clip here").
+**Can I edit while Claude works?** You can watch, but not change things. While Claude is working, the timeline glows yellow and a note says "Claude is working on your video." You can still play the video, move the red line, scroll, and ask Claude for more changes: each one waits its turn and remembers where the red line was when you asked. Editing comes back on its own when Claude is done, with a note that Claude finished. This keeps your changes and Claude's from writing over each other.
 5. When you like it, click **Make the video**. You can also make smaller copies for email or texting.
 
 **Music:** setup downloads 12 free starter songs (upbeat, calm and heartfelt), all public domain, so they're free to use in any video with no credit needed. Add your own with the **Add your own videos, photos or music** button. Songs go in your music folder, so every project can use them.
@@ -57,10 +58,12 @@ Click the gear at the top of the editor for:
 - Your name, your music folder, and whether finished videos also go to your Downloads folder.
 
 ## Change the editor itself
-It's your copy. Ask your Claude for a new button, a different look, or a feature you wish it had. Claude reads the notes in the editor folder first so it knows how things fit together.
+It's your copy. Ask your Claude for a new button, a different look, or a feature you wish it had. Claude reads the notes in the editor folder first so it knows how things fit together, and it writes each change into your own list (my-changes.md) in your words.
+
+Love something you added? Tell Claude "share this change." It makes a short clip of it working and a file you can send. Changes people share show up on the **Shared changes** page (the gear, then Shared changes).
 
 ## Getting updates
-Tell Claude "update my video editor." It brings in the newest version and keeps any changes you or your Claude made to the editor. Your projects, music and settings are never touched.
+Tell Claude "update my video editor." It brings in the newest version and keeps any changes you or your Claude made to the editor. **Updates never erase your changes:** after every update, Claude checks each one on your list still works and puts back any that need it. Your projects, music, settings and style notes are never touched.
 
 ## If something isn't working
 Ask your Claude: "Check Director setup." It runs a check that looks at everything and changes nothing, then fixes what it can and tells you plainly about anything it can't.

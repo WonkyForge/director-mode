@@ -280,7 +280,8 @@ $('#shapePop').onclick = async e => {
   const b = e.target.closest('button'); if (!b || !P) return;
   shapeOpen = false; renderShapeBtn();
   if (b.dataset.shape === shapeOf()) return;
-  if (claudeBusy) return status('Claude is still working. Try again in a moment.');
+  if (locked()) return status('Claude is still working. Try again when it\'s done.');
+  if (!confirm(`Switch to the ${SHAPES[b.dataset.shape].name} version of this video?\n\nIf there isn't one yet, Director makes a separate ${SHAPES[b.dataset.shape].name.toLowerCase()} copy and Claude fixes the framing. This video stays as it is.`)) return;
   await flushSave();
   const r = await fetch(`/api/shape-copy?name=${NAME}&shape=${b.dataset.shape}`, {method: 'POST'}).then(r => r.json()).catch(() => ({}));
   if (!r.name) return status('Could not change the shape.');
@@ -496,13 +497,13 @@ function pushUndo(who = 'you', tag = null) {
   undo.push({snap: snapshot(), who, tag, at: Date.now()}); if (undo.length > 200) undo.shift(); redo = []; renderHistory(); }
 function restore(s) { const o = JSON.parse(s); P.items = o.items; P.pieces = o.pieces || []; P.rows = o.rows || []; P.music = o.music; P.notes = o.notes; P.brief = o.brief; if (o.beat) P.beat = o.beat; else delete P.beat; if (sel && sel.pid && !pieceById(sel.pid)) sel = null; refresh(); }
 function doUndo() {
-  if (!undo.length || claudeBusy) return;
+  if (!undo.length || locked()) return;
   const label = labelOf(undo.length - 1), e = undo.pop(); redo.push({...e, label, snap: snapshot()}); restore(e.snap);
   e.label = label;
   status('Undone: ' + e.label); renderHistory();
 }
 function doRedo() {
-  if (!redo.length || claudeBusy) return;
+  if (!redo.length || locked()) return;
   const label = labelOf(redo.length - 1, redo), e = redo.pop(); undo.push({...e, label, snap: snapshot()}); restore(e.snap);
   e.label = label;
   status('Redone: ' + e.label); renderHistory();
@@ -528,7 +529,7 @@ async function save(keep) {
     status(r.ok ? (keep ? 'Saved a copy at ' + new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : 'Changes kept') : 'Save FAILED', r.ok && !keep);
   } finally { saving = false; }
 }
-function changed() { if (claudeBusy) return; clearTimeout(saveTimer); saveTimer = setTimeout(() => save(false), 600); if (Date.now() - statusAt > 3000) status('Changes not saved yet…', true); }
+function changed() { if (locked()) return; clearTimeout(saveTimer); saveTimer = setTimeout(() => save(false), 600); if (Date.now() - statusAt > 3000) status('Changes not saved yet…', true); }
 
 /* ---------- live sharing: pick up changes made anywhere else (Claude in the editor box or in a chat) ---------- */
 let pendingFrom = null;  // a newer file is waiting because you're in the middle of something
@@ -543,6 +544,7 @@ async function checkNow(force, mine) {
   let v;
   let vr;
   try { vr = await fetch('/api/version?name=' + NAME).then(r => r.json()); v = vr.version; } catch (e) { return; }
+  if (!!vr.claude !== !!outsideBusy) await setOutside(vr.claude);
   // Claude (or another window) opened a different project: show that one
   if (OPEN_PROJECT && vr.project && vr.project !== OPEN_PROJECT) { status('Opening ' + vr.project + '…'); location.replace('/'); return; }
   if (!v || v === VERSION || (myVersions.has(v) && !force)) return;
@@ -1539,7 +1541,7 @@ function wordsAt(x, y) {
 }
 $('#stage').addEventListener('pointermove', e => { if (!dragging) $('#stage').classList.toggle('wordsDrag', !!wordsAt(e.clientX, e.clientY)); });
 $('#stage').addEventListener('pointerdown', e => {
-  if (SAMPLE || e.button || (P && pointing()) || e.target.closest('#stageEdit')) return;
+  if (SAMPLE || e.button || locked() || (P && pointing()) || e.target.closest('#stageEdit')) return;
   const p = pieceById(wordsAt(e.clientX, e.clientY)); if (!p) return;
   e.preventDefault(); e.stopPropagation();
   if (playing) togglePlay(false);
@@ -1579,7 +1581,7 @@ function textFields(p) {
   return ['a', 'b', 'c'].slice(0, n).map(k => ({k, lines: false, val: String(tx[k] || '')}));
 }
 function editOnStage(pid, x, y) {
-  const p = pieceById(pid); if (!p || $('#stageEdit') || claudeBusy) return;
+  const p = pieceById(pid); if (!p || $('#stageEdit') || locked()) return;
   const fields = textFields(p); if (!fields.length) return;
   const root = [...layerText.querySelectorAll('[data-pid]')].find(el => el.dataset.pid === pid); if (!root) return;
   if (playing) togglePlay(false);
@@ -1768,7 +1770,7 @@ function fitCanvas(c, src) {  // same rule as the finished video: wide photos fi
   c.querySelector('.bg').style.display = cover ? 'none' : 'block';
 }
 function applyMotion(c, m, p) {
-  const a = m.start, b = m.end, q0 = clamp(p, 0, 1), q = m.ease === 'smooth' ? (1 - Math.cos(Math.PI * q0)) / 2 : q0;  // same S curve as render.py ease_q()
+  const a = m.start, b = m.end, q0 = clamp(p, 0, 1), q = m.ease === 'smooth' ? q0 * q0 * q0 * (q0 * (6 * q0 - 15) + 10) : q0;  // same soft S curve as render.py ease_q()
   const x = a.x + (b.x - a.x) * q, y = a.y + (b.y - a.y) * q, w = a.w + (b.w - a.w) * q, s = 1 / w;
   c.style.transform = `translate(${-x * s * 100}%, ${-y * s * 100}%) scale(${s})`;
 }
@@ -3034,27 +3036,64 @@ function chatContext() {
   parts.push(`The whole video is ${fmtShort(total)} long with ${P.items.length} pieces.`);
   return parts.join(' ');
 }
+/* While Claude works, the timeline is locked (2026-12-20): you can still play, move the red line, scroll and
+   zoom, and ask for more. Each new ask waits its turn, with the red line and pins as they were when you asked.
+   The same lock shows when a Claude outside Director (Claude Code) says it's working: .helper/claude-working.json. */
+let askQueue = [], outsideBusy = null;
+const locked = () => claudeBusy || !!outsideBusy;
+function showLock() {
+  const on = locked(); document.body.classList.toggle('claudeLock', on);
+  let n = $('#lockNote');
+  if (!on) { if (n) n.hidden = true; return; }
+  if (!n) { n = document.createElement('div'); n.id = 'lockNote'; $('#timelineWrap').before(n); }
+  n.hidden = false;
+  const waiting = askQueue.length ? `<span class="q">${askQueue.length} more ${askQueue.length > 1 ? 'asks' : 'ask'} waiting</span>` : '';
+  n.innerHTML = claudeBusy
+    ? `<b>✨ Claude is working on your video</b><span>You can play it, move the red line and ask for more changes. Editing comes back when Claude is done.</span>${waiting}`
+    : `<b>✨ Claude is working on your video</b><span>${outsideBusy.what ? esc(outsideBusy.what) + '. ' : ''}You can play it and move the red line. Editing comes back when Claude is done.</span><button data-unlock title="Only if Claude stopped and forgot to say so">Unlock</button>`;
+  const u = n.querySelector('[data-unlock]');
+  if (u) u.onclick = () => { if (confirm('Unlock the timeline? Only do this if Claude has stopped. If Claude is still working, your changes could clash with its changes.')) fetch('/api/claude-working?off=1&name=' + NAME, {method: 'POST'}).then(() => setOutside(null)); };
+}
+async function setOutside(info) {
+  const was = !!outsideBusy; outsideBusy = info || null;
+  if (outsideBusy && !was) { dragging = false; await flushSave(); }  // what you just did is saved before Claude reads the file
+  if (!outsideBusy && was && !claudeBusy) chatAdd('claude', 'Claude finished working. Take a look, and tell me what you think.', 'done', true), status('Claude finished. Editing is back on.');
+  showLock();
+}
 async function sendChat(auto) {
   if (typeof auto === 'string') $('#chatIn').value = auto;
-  const msg = $('#chatIn').value.trim(); if (!msg || claudeBusy) return;
-  $('#chatIn').value = ''; syncPh(); chatAdd('you', msg);
-  const building = P && !P.items.length && /start the first draft/i.test(msg);
+  const msg = $('#chatIn').value.trim(); if (!msg) return;
+  $('#chatIn').value = ''; syncPh(); const mine = chatAdd('you', msg);
+  const ask = {msg, full: expandTags(msg), context: chatContext()}; clearPins();
+  if (claudeBusy) {  // Claude is busy: this one waits its turn
+    askQueue.push(ask); mine.insertAdjacentHTML('beforeend', '<small class="queued">Next up. Claude will get to this when it finishes.</small>');
+    showLock(); return;
+  }
+  claudeBusy = true; showLock();
+  if (playing) togglePlay(false);
+  let did = 0;
+  for (let a = ask; a; a = askQueue.shift()) { showLock(); await runAsk(a); did++; }
+  claudeBusy = false; showLock();
+  if (did > 1) chatAdd('claude', `Claude finished all ${did} changes. Take a look, and tell me what you think.`, 'done');
+  status('Claude finished. Editing is back on.');
+}
+async function runAsk(a) {
+  const building = P && !P.items.length && /start the first draft/i.test(a.msg);
   const wait = chatAdd('claude', building ? '🎬 Building your first draft. This takes a few minutes, and it will show up right here…'
     : 'Working on it…', building ? 'wait building' : 'wait');
-  claudeTurn++; claudeBusy = true; $('#busyCover').hidden = false; $('#chatSend').disabled = true;
-  if (playing) togglePlay(false);
+  claudeTurn++;
+  document.querySelectorAll('#chatLog .queued').forEach((q, i) => { if (!i) q.textContent = 'Working on this now.'; });
   let beforeTurn = null;
   try {
     await flushSave();
     beforeTurn = JSON.parse(snapshot());
-    const full = expandTags(msg); clearPins();
-    const r = await fetch('/api/chat?name=' + NAME, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: full, context: chatContext()})}).then(r => r.json());
+    const r = await fetch('/api/chat?name=' + NAME, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: a.full, context: a.context})}).then(r => r.json());
     wait.remove(); const said = chatAdd('claude', r.reply, r.ok ? '' : 'err');
     await pickUpClaudeChanges();
     showChanges(said, beforeTurn);
     fetch('/api/chat-warm?name=' + NAME, {method: 'POST'}).catch(() => {});  // ready for the next message (after a first draft, editing mode)
   } catch (e) { wait.remove(); chatAdd('claude', 'I could not reach the editor helper. Is it still running?', 'err'); }
-  claudeBusy = false; $('#busyCover').hidden = true; $('#chatSend').disabled = false;
+  document.querySelectorAll('#chatLog .queued').forEach((q, i) => { if (!i) q.remove(); });
 }
 // if Claude changed the project file, load it now (the every-second check would also catch it)
 async function pickUpClaudeChanges() { await checkForChanges(true); }
@@ -3107,7 +3146,7 @@ async function liveTick() {
   if (listening()) { lastLive = w; showLive(); }
 }
 async function startListening() {
-  if (claudeBusy || listening()) return;
+  if (listening()) return;
   if (startingMic) return startingMic;
   startingMic = startMic(); try { await startingMic; } finally { startingMic = null; }
 }
@@ -3163,7 +3202,7 @@ $('#chatIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shif
 var recStart = 0, talkClicks = [], lastLive = null, pins = [], tagInfo = new Map();
 // Clicks on the timeline become 📍 pins only while you're talking or have words in the box.
 // With Ask Claude just open, a click should still move the red line so you can watch.
-const pointing = () => !claudeBusy && (listening() || $('#chatIn').value.trim() !== '');
+const pointing = () => (listening() || $('#chatIn').value.trim() !== '');
 setInterval(() => document.body.classList.toggle('pointing', !!P && pointing()), 250);
 function pointAt(e) {
   const t = clamp(tlX(e) / pps, 0, total), b = e.target.closest('.blk'), pc = b && pieceById(b.dataset.pid);
@@ -3207,13 +3246,23 @@ $('#timeline').addEventListener('pointerdown', e => {
   box.value = before + ins + after; box.focus(); box.selectionStart = box.selectionEnd = (before + ins).length;
 }, true);
 $('#timeline').addEventListener('pointerdown', () => { if (!pointing() && document.activeElement === $('#chatIn')) $('#chatIn').blur(); }, true);
+$('#timeline').addEventListener('pointerdown', e => {
+  if (!P || !locked() || pointing() || e.button) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const move = ev => seek(clamp(tlX(ev) / pps, 0, total)); move(e);
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}, true);
+['dblclick', 'contextmenu'].forEach(k => document.addEventListener(k, e => { if (locked() && e.target.closest('#timeline, #stage, #rowLabels')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true));
+['dragstart', 'drop'].forEach(k => document.addEventListener(k, e => { if (locked()) { e.preventDefault(); e.stopImmediatePropagation(); if (k === 'drop') status('Claude is still working. Try again when it\'s done.'); } }, true));
+$('#rowLabels').addEventListener('click', e => { if (locked()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 $('#stage').addEventListener('pointerdown', () => { if (document.activeElement === $('#chatIn') && !$('#chatIn').value) $('#chatIn').blur(); }, true);
 $('#timeline').addEventListener('dblclick', e => { if (P && pointing()) { e.preventDefault(); e.stopPropagation(); } }, true);
 // Hold the Option key to talk to Claude, let go to send (2026-12-02). Space stays play/pause.
 let opt = null;  // {t0, other} while Option is held down
 addEventListener('keydown', e => {
   if (e.key === 'Alt') {
-    if (e.repeat || opt || claudeBusy || !$('#motionModal').hidden || !$('#srcModal').hidden) return;
+    if (e.repeat || opt || !$('#motionModal').hidden || !$('#srcModal').hidden) return;
     e.preventDefault();
     opt = {t0: performance.now(), other: false, wasOn: listening()};
     (async () => { await openChat(); if (opt && !listening()) await startListening(); })();
@@ -3263,7 +3312,7 @@ $('#timeline').addEventListener('gestureend', () => { pinch0 = null; });
 $('#rowMain').addEventListener('dblclick', e => { if (!e.target.closest('.blk')) { sel = null; renderTimeline(); renderInspector(); } });
 addEventListener('resize', renderFrame);
 addEventListener('keydown', e => {
-  if (claudeBusy && !e.target.matches('textarea')) return;
+  if (locked() && !e.target.matches('textarea') && !/^( |arrowleft|arrowright|home|end)$/i.test(e.key)) return;
   // Space plays even from Ask Claude's box, as long as nothing is typed there yet
   if (e.key === ' ' && e.target === $('#chatIn') && !e.target.value && !listening()) { e.preventDefault(); togglePlay(); return; }
   if (e.target.matches('input,textarea,select')) { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); save(true); } return; }
@@ -3635,6 +3684,7 @@ async function openSettings() {
     <label><b>Music folder</b><span>Where your songs are. Claude picks music from here.</span>
       <span class="frow"><input id="setMusic" value="${esc(st.music_folder || '')}"><button class="mini" data-pick-music>Choose…</button></span></label>
     <label class="check"><input type="checkbox" id="setDl"${st.copy_to_downloads !== false ? ' checked' : ''}> Also put finished videos in Downloads</label>
+    <p class="setLink"><a href="/changes">Shared changes &rarr;</a> <span>Changes people loved and shared, each with a clip. Your own changes are kept safe through every update.</span></p>
     <div class="row"><button class="primary" data-save>Save</button><span class="saved"></span></div></div>`;
   el.querySelector('[data-close]').onclick = () => { el.hidden = true; };
   el.onclick = e => { if (e.target === el) el.hidden = true; };

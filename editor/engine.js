@@ -17,6 +17,8 @@
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const easeOut = p => 1 - Math.pow(1 - clamp(p, 0, 1), 3);
+  // softest S curve: no speed and no push at either end (render.py ease_q uses the same one for moves)
+  const easeSoft = p => { p = clamp(p, 0, 1); return p * p * p * (p * (6 * p - 15) + 10); };
   const easeInOut = p => { p = clamp(p, 0, 1); return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
   const rnd = (i, m) => { const x = Math.sin(i * 127.1 + m * 311.7) * 43758.5453; return x - Math.floor(x); };
   const chars = s => [...String(s ?? '')];
@@ -704,6 +706,20 @@
       const x = (P.pos && P.pos.x != null ? P.pos.x : 0.5) * 100, y = (P.pos && P.pos.y != null ? P.pos.y : 0.45) * 100, r = 8 + k.r * 22;
       el.querySelector('.spot').style.background = `radial-gradient(circle at ${x}% ${y}%,transparent ${r}%,rgba(0,0,0,${k.dark}) ${r + 6}%)`;
     }, moves: [IN('fade', 0.5), OUT('fade', 0.4)]});
+  // Darken one side so words beside a person pop. It fades in with the same soft curve as a slide, and it's
+  // darkest at the very edge, so if the person slid past the end of their video, that edge goes black.
+  K('shade', {group: 'shapes', sub: 'Stickers', label: 'Darken one side', row: 'over', len: 4, full: true, pos: {x: 0.5, y: 0.5},
+    set: {side: 'right', dark: 0.6, from: 0.42, fin: 1.8},
+    fields: [F.select('side', 'Side', [['right', 'Right'], ['left', 'Left']]), F.range('dark', 'How dark', 0.2, 0.95, 0.05, 'pct'),
+      F.range('from', 'Starts at', 0.1, 0.8, 0.02, 'pct', ['edge of frame', 'middle']), F.range('fin', 'Fades in over', 0, 3, 0.1, 'sec', ['at once', 'slowly'])],
+    html: () => '<div class="shade"></div>',
+    tick: (el, k, q) => {
+      const d = +k.dark || 0.6, f = (+k.from || 0.42) * 100, dir = k.side === 'left' ? 'to left' : 'to right';
+      const sh = el.querySelector('.shade');
+      sh.style.background = `linear-gradient(${dir},rgba(0,0,0,0) ${f}%,rgba(0,0,0,${(d * 0.55).toFixed(3)}) ${(f + (100 - f) * 0.45).toFixed(1)}%,` +
+        `rgba(0,0,0,${d}) ${(f + (100 - f) * 0.8).toFixed(1)}%,rgba(0,0,0,1) 93%,rgba(0,0,0,1) 100%)`;
+      sh.style.opacity = +k.fin > 0 ? easeSoft(q / k.fin) : 1;
+    }, moves: [OUT('fade', 0.5)]});
   // countdown: Mark asked for more ways to show it (behind it, colors, font, look)
   K('countdown', {group: 'shapes', sub: 'Counters', label: 'Countdown', row: 'over', len: 3, pos: {x: 0.5, y: 0.5},
     set: {from: '3', look: 'circle', color: '#FFD23F', tcol: '#111111', bg: 'see', bgc: '#111111', ff: ''},
@@ -1187,6 +1203,7 @@
     .fx-callout .co.tail-left::after,.fx-callout .co.tail-right::after{content:"";position:absolute;bottom:-28px;border:16px solid transparent;border-top:16px solid var(--c);border-width:16px 14px}
     .fx-callout .co.tail-left::after{left:18%}.fx-callout .co.tail-right::after{right:18%}
     .fx-spotlight .spot{position:absolute;inset:0}
+    .fx-shade .shade{position:absolute;inset:0}
     .fx-countdown .cd{position:relative;width:324px;height:324px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:216px}
     .fx-countdown .cd svg{position:absolute;inset:0;width:100%;height:100%}
     .fx-countdown .cd b{position:relative;display:block;line-height:1}

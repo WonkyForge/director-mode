@@ -197,10 +197,27 @@ textarea{width:100%;min-height:110px;resize:vertical}
 .cin{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
 .cin textarea{flex:1;resize:none;background:#1a1a1a;color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit}
 .cfoot{padding:0 12px 8px}
-#busyCover{position:fixed;inset:46px 0 0 0;background:rgba(0,0,0,.35);z-index:35;display:flex;align-items:flex-start;justify-content:center;padding-top:30px;pointer-events:auto}
-#busyCover[hidden]{display:none}
-#busyCover div{background:var(--panel);border:1px solid var(--accent);padding:10px 16px;border-radius:8px;font-weight:700}
-#busyCover small{display:block;font-weight:400;color:var(--muted)}
+/* Claude is working (2026-12-20): the timeline glows yellow under a light yellow wash. You can still play,
+   move the red line, scroll, zoom and ask for more; pieces, the inspector and the edit buttons wait. */
+body.claudeLock #timelineWrap{position:relative;box-shadow:inset 0 0 0 2px var(--accent),0 0 24px rgba(255,210,63,.45);animation:lockGlow 2.4s ease-in-out infinite}
+body.claudeLock #timelineWrap::after{content:"";position:absolute;inset:0;background:rgba(255,210,63,.12);pointer-events:none;z-index:20}
+body.claudeLock #tlInner .blk,body.claudeLock #tlInner .mblk,body.claudeLock #tlInner .songspan{filter:saturate(.55) brightness(.8)}
+body.claudeLock #timeline,body.claudeLock #timeline *{cursor:col-resize}
+@keyframes lockGlow{50%{box-shadow:inset 0 0 0 2px var(--accent),0 0 38px rgba(255,210,63,.7)}}
+#lockNote{flex:none;align-self:center;margin:6px auto;z-index:30;display:flex;align-items:center;gap:12px;max-width:calc(100% - 24px);
+  background:#262012;border:1px solid var(--accent);border-radius:9px;padding:8px 14px;font-size:12.5px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#lockNote[hidden]{display:none}
+#lockNote b{color:var(--accent);white-space:nowrap}
+#lockNote span{color:#e9e2cc}
+#lockNote .q{background:var(--accent);color:#111;font-weight:700;border-radius:20px;padding:2px 9px;white-space:nowrap}
+#lockNote button{flex:none}
+body.claudeLock #inspector{position:relative}
+body.claudeLock #inspector>*{pointer-events:none;opacity:.5}
+body.claudeLock #inspector::after{content:"";position:absolute;inset:0;background:rgba(255,210,63,.07);pointer-events:none}
+body.claudeLock :is(#tbEdit,#saveBtn,#makeBtn,#shapeBtn,#beatBtn,#addBtn,#moreSlot,#rowLabels button,#histList){opacity:.4;pointer-events:none}
+body.claudeLock #libGrid button{pointer-events:none}
+.msg .queued{display:block;margin-top:4px;font-size:11px;color:var(--accent);font-weight:600}
+.msg.done{border-color:var(--accent)}
 #makeBtn.running{background:#3a7f86;border-color:#3a7f86;color:#fff}
 
 .cbtns{display:flex;flex-direction:column;gap:6px}
@@ -796,3 +813,8 @@ body.simple:not(.insProj) #viewerWrap{padding-right:384px}
 /* a tour step that asks for a click: the page under the dimming can be clicked, the bubble still works */
 #tour.waitClick{pointer-events:none}
 #tour.waitClick #tourBubble{pointer-events:auto}
+
+/* Settings: the link to the shared changes page */
+#setBox .setLink { margin: 4px 0 12px; font-size: 13px; line-height: 1.4; }
+#setBox .setLink a { font-weight: 700; color: inherit; margin-right: 6px; }
+#setBox .setLink span { opacity: 0.75; }
