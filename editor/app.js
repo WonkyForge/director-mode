@@ -545,6 +545,8 @@ async function checkNow(force, mine) {
   let vr;
   try { vr = await fetch('/api/version?name=' + NAME).then(r => r.json()); v = vr.version; } catch (e) { return; }
   if (!!vr.claude !== !!outsideBusy) await setOutside(vr.claude);
+  // this video's file was removed (say, a Tall copy put in the Trash): open the project's other video instead
+  if (!v && VERSION && vr.project === OPEN_PROJECT) { status('This video was removed. Opening the other one…'); location.replace('/'); return; }
   // Claude (or another window) opened a different project: show that one
   if (OPEN_PROJECT && vr.project && vr.project !== OPEN_PROJECT) { status('Opening ' + vr.project + '…'); location.replace('/'); return; }
   if (!v || v === VERSION || (myVersions.has(v) && !force)) return;

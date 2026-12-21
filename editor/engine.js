@@ -215,8 +215,8 @@
     }, moves: [OUT('fade', 0.4)]});
   const listKind = (id, label, mark) => K(id, {group: 'words', sub: 'Lists', label, row: 'words', len: 5, pos: {x: 0.32, y: 0.45},
     set: {a: 'Snow\nLights\nCocoa', color: '#ffffff', mark: '#22d36b', ff: ''},
-    fields: [F.lines(), F.color(), F.color('mark', 'Mark color'), F.font(), F.size()],
-    html: k => `<div class="ls">${String(k.a || '').split('\n').filter(x => x.trim()).map(l => `<div class="li"><i style="color:${esc(k.mark)}">${mark}</i><span>${esc(l)}</span></div>`).join('')}</div>`,
+    fields: [F.lines(), F.color(), F.color('mark', 'Mark color'), F.select('shadow', 'Shadow', [['on', 'On'], ['off', 'Off (for light backgrounds)']]), F.font(), F.size()],
+    html: k => `<div class="ls"${k.shadow === 'off' ? ' style="text-shadow:none"' : ''}>${String(k.a || '').split('\n').filter(x => x.trim()).map(l => `<div class="li"><i style="color:${esc(k.mark)}">${mark}</i><span>${esc(l)}</span></div>`).join('')}</div>`,
     tick: (el, k, q, len) => {
       const L = el.querySelectorAll('.li'), gap = clamp((len - 1) / Math.max(1, L.length), 0.35, 0.8);
       L.forEach((li, i) => {
@@ -720,6 +720,21 @@
         `rgba(0,0,0,${d}) ${(f + (100 - f) * 0.8).toFixed(1)}%,rgba(0,0,0,1) 93%,rgba(0,0,0,1) 100%)`;
       sh.style.opacity = +k.fin > 0 ? easeSoft(q / k.fin) : 1;
     }, moves: [OUT('fade', 0.5)]});
+  // sliding wall: a solid color panel that slides in from one side (2026-12-20). Used with a face slide-over:
+  // the wall travels twice as far as the face in the same time, on the same S curve, so it covers the empty side.
+  K('wall', {group: 'shapes', sub: 'Stickers', label: 'Sliding wall', row: 'over', len: 4, full: true, pos: {x: 0.5, y: 0.5},
+    set: {side: 'right', color: '#ffd000', w: 0.4, fin: 1.8},
+    fields: [F.select('side', 'Side', [['right', 'Right'], ['left', 'Left']]), F.color('color', 'Color'),
+      F.range('w', 'How wide', 0.1, 0.9, 0.02, 'pct', ['thin', 'most of the frame']), F.range('fin', 'Slides in over', 0, 3, 0.1, 'sec', ['at once', 'slowly'])],
+    html: () => '<div class="wall"></div>',
+    tick: (el, k, q) => {
+      const w = el.querySelector('.wall'), left = k.side === 'left', p = +k.fin > 0 ? clamp(q / k.fin, 0, 1) : 1;
+      const e = p * p * p * (p * (6 * p - 15) + 10);  // the same S curve as a smooth move
+      w.style.background = k.color || '#ffd000'; w.style.width = ((+k.w || 0.4) * 100) + '%';
+      w.style.left = left ? '0' : 'auto'; w.style.right = left ? 'auto' : '0';
+      w.style.boxShadow = `${left ? 8 : -8}px 0 28px rgba(0,0,0,.22)`;
+      w.style.transform = `translateX(${(1 - e) * (left ? -102 : 102)}%)`;
+    }, moves: [OUT('fade', 0.3)]});
   // countdown: Mark asked for more ways to show it (behind it, colors, font, look)
   K('countdown', {group: 'shapes', sub: 'Counters', label: 'Countdown', row: 'over', len: 3, pos: {x: 0.5, y: 0.5},
     set: {from: '3', look: 'circle', color: '#FFD23F', tcol: '#111111', bg: 'see', bgc: '#111111', ff: ''},
@@ -1204,6 +1219,7 @@
     .fx-callout .co.tail-left::after{left:18%}.fx-callout .co.tail-right::after{right:18%}
     .fx-spotlight .spot{position:absolute;inset:0}
     .fx-shade .shade{position:absolute;inset:0}
+    .fx-wall .wall{position:absolute;top:0;bottom:0}
     .fx-countdown .cd{position:relative;width:324px;height:324px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:216px}
     .fx-countdown .cd svg{position:absolute;inset:0;width:100%;height:100%}
     .fx-countdown .cd b{position:relative;display:block;line-height:1}
