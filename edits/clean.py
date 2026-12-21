@@ -1,7 +1,8 @@
 """Take the room echo and hiss out of a talking video's sound. An optional step: only when the person asks.
 
   AVE_PROJECT="<project folder>" python3 edits/clean.py "<file in Originals>"            light clean-up (the usual pick)
-  AVE_PROJECT="<project folder>" python3 edits/clean.py "<file in Originals>" strong     stronger, can sound thinner
+  AVE_PROJECT="<project folder>" python3 edits/clean.py "<file in Originals>" strong     stronger, can sound thinner ("(clean voice strong)")
+  "<clean-up python>" edits/clean.py line "<file in Originals>" <in> <out>   re-clean one doubled line into a new copy
   python3 edits/clean.py check                                                             is the clean-up set up?
 
 For a recording made in an echoey room or far from the microphone.
@@ -51,17 +52,17 @@ def split(wav, out_dir, py, strength=0.1):
     return out
 
 
-def clean_voice(src, strength=0.1):
+def clean_voice(src, strength=0.1, tag=TAG):
     """Make the clean-voice copy of one video or sound file. Returns the new file."""
     src = pathlib.Path(src)
     if not src.exists():
         raise FileNotFoundError(f"Can't find {src}")
-    if src.stem.endswith(TAG):
-        raise ValueError("That one is already a clean-voice copy.")
+    if base_name(src.name) != src.name:
+        raise ValueError("That one is already a cleaned copy. Clean the original instead.")
     ok, py = ready()
     if not ok:
         raise RuntimeError(NOT_READY)
-    dest = src.with_name(src.stem + TAG + src.suffix)
+    dest = src.with_name(src.stem + tag + src.suffix)
     ff = tools.ffmpeg()
     with tempfile.TemporaryDirectory() as tmp:
         wav = pathlib.Path(tmp) / "sound.wav"
@@ -83,6 +84,67 @@ def clean_voice(src, strength=0.1):
     return dest
 
 
+STRONG_TAG = " (clean voice strong)"
+
+
+def base_name(name):
+    """The original a cleaned or voice-only copy came from: "a (clean voice).mov" -> "a.mov"."""
+    import re
+    p = pathlib.Path(name)
+    return re.sub(r" \((clean voice( strong| \d+)?|voice only)\)$", "", p.stem) + p.suffix
+
+
+def fix_line(clip_src, a, b, strength=0.1):
+    """A line that the clean-up made sound doubled: clean just that stretch of the original on its own (it usually
+    comes out right that way) and put it into a new copy of clip_src at the same time, so `in` and `out` stay the same.
+    Returns the new file, "<original> (clean voice N)"."""
+    import numpy as np, soundfile as sf
+    clip_src = pathlib.Path(clip_src)
+    orig = next(clip_src.parent.glob(glob_escape(pathlib.Path(base_name(clip_src.name)).stem) + ".*"), None)
+    if not orig:
+        raise FileNotFoundError("Can't find the original recording for " + clip_src.name)
+    ok, py = ready()
+    if not ok:
+        raise RuntimeError(NOT_READY)
+    ff = tools.ffmpeg()
+    a0, b0 = max(0.0, a - 0.4), b + 0.4
+    n = 2
+    while (dest := clip_src.with_name(pathlib.Path(base_name(clip_src.name)).stem + f" (clean voice {n})" + clip_src.suffix)).exists():
+        n += 1
+    with tempfile.TemporaryDirectory() as tmp:
+        t = pathlib.Path(tmp)
+        for f, args in ((t / "line.wav", ["-ss", str(a0), "-t", str(b0 - a0), "-i", str(orig)]), (t / "all.wav", ["-i", str(clip_src)])):
+            r = subprocess.run([ff, "-v", "error", "-y", *args, "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "44100", str(f)], capture_output=True, text=True)
+            if r.returncode:
+                raise RuntimeError("Couldn't read the sound:\n" + r.stderr[-400:])
+        line = split(t / "line.wav", t / "out", py, strength)
+        new, sr = sf.read(line, dtype="float64")
+        allw, sr2 = sf.read(t / "all.wav", dtype="float64")
+        if sr != sr2:
+            subprocess.run([ff, "-v", "error", "-y", "-i", str(line), "-ar", str(sr2), str(t / "line2.wav")], check=True)
+            new, sr = sf.read(t / "line2.wav", dtype="float64")
+        if new.ndim > 1:
+            new = new.mean(1)
+        s0 = int(a0 * sr); k = min(len(new), len(allw) - s0); f = int(0.03 * sr)
+        ramp = np.ones(k); ramp[:f] = np.linspace(0, 1, f); ramp[-f:] = np.linspace(1, 0, f)
+        # the cleaned piece comes out a little quieter or louder than the rest: match its loudness first
+        g = (np.sqrt((allw[s0:s0 + k] ** 2).mean()) + 1e-9) / (np.sqrt((new[:k] ** 2).mean()) + 1e-9) if clip_src.name != orig.name else 1.0
+        allw[s0:s0 + k] = allw[s0:s0 + k] * (1 - ramp) + new[:k] * g * ramp
+        sf.write(t / "mixed.wav", np.clip(allw, -1, 1), sr)
+        part = dest.with_name(dest.stem + ".part" + dest.suffix)
+        r = subprocess.run([ff, "-v", "error", "-y", "-i", str(clip_src), "-i", str(t / "mixed.wav"), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+                            "-c:a", "aac", "-b:a", "256k", "-shortest", str(part)], capture_output=True, text=True)
+        if r.returncode or not part.exists():
+            raise RuntimeError("Couldn't save the fixed copy:\n" + r.stderr[-400:])
+        shutil.move(str(part), str(dest))
+    return dest
+
+
+def glob_escape(s):
+    import glob
+    return glob.escape(s)
+
+
 def main():
     a = sys.argv[1:]
     if not a or a[0] in ("-h", "--help"):
@@ -92,6 +154,9 @@ def main():
         ok, note = ready()
         print("ready" if ok else f"not set up ({note}). {NOT_READY}")
         return 0 if ok else 1
+    line = a[0] == "line"
+    if line:  # clean.py line "<file>" <in> <out>: fix one doubled line (runs in the clean-up's own Python)
+        a = a[1:]
     src = pathlib.Path(a[0]).expanduser()
     if not src.is_absolute():
         proj = os.environ.get("AVE_PROJECT")
@@ -99,8 +164,17 @@ def main():
             print("Say which project: set AVE_PROJECT to the project folder, or give the file's full path.")
             return 1
         src = pathlib.Path(proj) / "Originals" / a[0]
+    if line:
+        try:
+            dest = fix_line(src, float(a[1]), float(a[2]))
+        except (RuntimeError, FileNotFoundError, ValueError) as e:
+            print(e)
+            return 1
+        print(f"DONE {dest}")
+        return 0
     try:
-        dest = clean_voice(src, STRENGTH.get(a[1] if len(a) > 1 else "light", 0.1))
+        strong = len(a) > 1 and a[1] == "strong"
+        dest = clean_voice(src, STRENGTH["strong" if strong else "light"], STRONG_TAG if strong else TAG)
     except (RuntimeError, FileNotFoundError, ValueError) as e:
         print(e)
         return 1

@@ -2099,6 +2099,7 @@ function renderInspector() {
   snd += field('Music here', `<input type="range" min="0" max="1.5" step="0.05" data-f="music" value="${it.music ?? 1}"><span>${Math.round((it.music ?? 1) * 100)}%</span>`);
   if (!MC()) snd += field('New song here', `<select data-song>${songOptions(it.song || '', 'Keep the same song')}</select>`);
   h += sect('sound', '🔊 Sound', snd, {open: SECT.sound ?? true, tipText: '"Music here" makes the music louder or quieter during just this piece. 0% makes it silent here.'});
+  if (isClip) h += sect('voice', '🎙 Voice', `<div class="voiceBox" data-src="${esc(it.src)}" data-clip="${it.id}">Checking…</div>`, {tipText: 'Take the room echo out of the talking, or keep only the voice when music was playing. It works on the whole recording, so every clip cut from it changes together.'});
   let fd = field('Fade in', `<input type="number" step="0.1" min="0" max="5" data-f="fade_in" value="${it.fade_in || 0}"> s`) +
     field('Fade out', `<input type="number" step="0.1" min="0" max="5" data-f="fade_out" value="${it.fade_out || 0}"> s`) +
     field('Into the next', `<select data-tkind>${TRANS_KINDS.map(k => `<option value="${k.id}"${transKind(it.transition || 'cut') === k ? ' selected' : ''}>${k.label}</option>`).join('')}</select>`);
@@ -2429,6 +2430,103 @@ function addWords(it, v, t, row = 'words', cover = false) {
   if (p.row !== row && rowKind(row) === 'words') status(`That spot was taken, so the words went on ${rowName(p.row)}`);
   seek(it._start + st + (anim ? Math.min(2, w.len / 2) : 0.05), true);
 }
+/* Voice (2026-12-20): take the echo out, keep only the voice, or fix one doubled line, from buttons.
+   The clean-up works on a whole recording, so every clip cut from it changes together ("Only this clip" for the
+   rare exception). The video's own settings list every recording in it, so it can all be done before cutting. */
+const VTAG = / \((clean voice( strong| \d+)?|voice only)\)(?=\.[^.]+$)/;
+const baseOf = n => n.replace(VTAG, '');
+const isFixed = n => / \(clean voice \d+\)(?=\.[^.]+$)/.test(n);
+const VLABEL = {base: 'Original sound', light: 'Echo taken out', strong: 'Echo taken out (strong)', split: 'Voice only (music taken out)'};
+const VWANT = {};  // recording -> what to do when its clean-up finishes {kind, clip, only}
+let voiceTimer = null;
+function voiceSect() {
+  const recs = [...new Set(P.items.filter(x => x.kind === 'clip').map(x => baseOf(x.src)))];
+  if (!recs.length) return '';
+  return sect('voice', '🎙 Voice clean-up', '<p class="vhint">Take the room echo out of the talking, or keep only the voice where music was playing. Each recording is cleaned as a whole, so every clip cut from it changes together.</p>' +
+    recs.map(r => `<div class="voiceBox" data-src="${esc(r)}">Checking…</div>`).join(''), {extra: recs.length});
+}
+function vGroup(base) { return P.items.filter(x => x.kind === 'clip' && baseOf(x.src) === base); }
+function vKindOf(name, vi) { return name === vi.base ? 'base' : name === vi.light ? 'light' : name === vi.strong ? 'strong' : name === vi.split ? 'split' : isFixed(name) ? 'fixed' : 'base'; }
+async function fillVoice() {
+  const boxes = [...document.querySelectorAll('.voiceBox')]; let running = false;
+  for (const box of boxes) {
+    const vi = await fetch('/api/voice?src=' + encodeURIComponent(box.dataset.src)).then(r => r.json()).catch(() => null);
+    if (!vi || !box.isConnected) continue;
+    const clip = box.dataset.clip && findItem(box.dataset.clip), grp = vGroup(vi.base), plain = grp.filter(x => !isFixed(x.src));
+    const job = vi.job, want = VWANT[vi.base];
+    if (job && job.state === 'running') running = true;
+    if (job && job.state === 'done' && want && job.made) {  // what they asked for is ready: use it now
+      delete VWANT[vi.base]; LIB = await fetch('/api/library').then(r => r.json()); LIB.videos.forEach(v => VDUR[v.name] = v.dur);
+      const tgt = want.kind === 'line' ? [findItem(want.clip)].filter(Boolean) : want.only ? [findItem(want.clip)].filter(Boolean) : plain;
+      pushUndo(); tgt.forEach(x => { x.src = job.made; }); refresh();
+      status(want.kind === 'line' ? 'Fixed that line. Have a listen.' : `Done. ${tgt.length} clip${tgt.length > 1 ? 's' : ''} now use the cleaned sound. Have a listen.`);
+      return fillVoice();
+    }
+    const cur = clip ? clip.src : (plain[0] || grp[0] || {src: vi.base}).src, ck = vKindOf(cur, vi);
+    const have = new Set(vi.have), mins = s => Math.max(1, Math.round(s / 60));
+    const btn = (k, label, title) => `<button class="vb${ck === k ? ' on' : ''}" data-vuse="${k}" title="${esc(title)}">${label}</button>`;
+    let h = `<div class="vrec"><b>${esc(vi.base.replace(/\.[^.]+$/, ''))}</b> · ${grp.length} clip${grp.length > 1 ? 's' : ''} · now: ${ck === 'fixed' ? 'Fixed line' : VLABEL[ck]}</div>`;
+    if (job && job.state === 'running') {
+      const left = Math.max(0, job.est - job.elapsed), pct = Math.min(97, 100 * job.elapsed / job.est);
+      h += `<div class="vjob"><div class="vbar"><i style="width:${pct}%"></i></div>${{light: 'Taking out the echo', strong: 'Taking out the echo (strong)', line: 'Fixing that line', split: 'Taking the music out'}[job.kind]}… about ${mins(left)} min left. You can keep editing.</div>`;
+    } else if (job && job.state === 'failed') h += `<div class="vnote err">That stopped before it finished. ${esc(job.note.split('\n').pop())}</div>`;
+    else {
+      h += vi.can_clean ? `<div class="vrow"><span>Take out echo</span>${btn('light', 'Light', 'The usual pick: takes out room echo and hiss')}${btn('strong', 'Strong', 'Takes out more, can sound a little thin')}</div>`
+        : '<div class="vnote">The echo clean-up isn\'t set up on this Mac. Ask Claude: "set up the voice clean-up" (free, about 1.7 GB).</div>';
+      h += vi.can_split ? `<div class="vrow"><span>Music playing?</span>${btn('split', 'Keep only the voice', 'Takes the music out of this recording\'s sound')}</div>`
+        : '<div class="vnote">Keeping only the voice isn\'t set up on this Mac. Ask Claude: "set up the voice splitter" (free, about 1.5 GB).</div>';
+      const alt = ck !== 'base' ? cur : ['light', 'strong', 'split'].map(k => vi[k]).find(n => vi.have.includes(vKindOf(n, vi)));
+      h += '<div class="vrow">' + (alt ? `<button data-vhear="${esc(alt)}" data-vbase="${esc(vi.base)}">▶ Hear before and after</button>` : '') +
+        (ck !== 'base' ? '<button data-vuse="base">Back to my original sound</button>' : '') +
+        (clip && ck !== 'base' && vi.can_clean ? '<button data-vline title="One line sounds doubled or odd? This cleans just this clip on its own.">Fix this line</button>' : '') + '</div>';
+      if (!(vi.have.length) && !(job && job.state === 'running')) h += `<div class="vnote">Making a cleaned copy takes about ${mins(vi.base && (VDUR[vi.base] || 60) * 1.1 + 30)} min. You can keep editing while it works.</div>`;
+      if (clip && grp.length > 1) h += `<label class="vonly"><input type="checkbox" data-vonly> Only this clip (otherwise every clip from this recording changes${grp.length - plain.length ? ', except fixed lines' : ''})</label>`;
+      if (grp.length - plain.length) h += `<div class="vnote">${grp.length - plain.length} clip${grp.length - plain.length > 1 ? 's have a' : ' has a'} fixed line and stay${grp.length - plain.length > 1 ? '' : 's'} as ${grp.length - plain.length > 1 ? 'they are' : 'it is'}.</div>`;
+    }
+    box.innerHTML = h; box.dataset.base = vi.base;
+  }
+  clearTimeout(voiceTimer); if (running) voiceTimer = setTimeout(fillVoice, 2000);
+}
+new MutationObserver(() => { if (document.querySelector('.voiceBox:not([data-base])')) { clearTimeout(voiceTimer); voiceTimer = setTimeout(fillVoice, 50); } }).observe($('#inspector'), {childList: true, subtree: true});
+$('#inspector').addEventListener('click', async e => {
+  const box = e.target.closest('.voiceBox'); if (!box || !box.dataset.base) return;
+  const base = box.dataset.base, clip = box.dataset.clip && findItem(box.dataset.clip), only = !!box.querySelector('[data-vonly]:checked');
+  const vi = await fetch('/api/voice?src=' + encodeURIComponent(base)).then(r => r.json());
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.vhear !== undefined) return hearVoice(base, b.dataset.vhear, clip || vGroup(base)[0]);
+  if (b.dataset.vline !== undefined && clip) {
+    VWANT[base] = {kind: 'line', clip: clip.id};
+    const r = await fetch(`/api/voice-start?kind=line&src=${encodeURIComponent(clip.src)}&a=${clip.in}&b=${clip.out}`, {method: 'POST'}).then(r => r.json());
+    if (!r.ok) { delete VWANT[base]; status(r.note === 'not set up' ? 'The clean-up isn\'t set up on this Mac.' : r.note); }
+    return fillVoice();
+  }
+  const k = b.dataset.vuse; if (!k) return;
+  const name = k === 'base' ? vi.base : vi[k], grp = vGroup(base).filter(x => !isFixed(x.src) || k === 'base');
+  if (k === 'base' || vi.have.includes(k)) {
+    const tgt = only && clip ? [clip] : grp; pushUndo(); tgt.forEach(x => { x.src = name; }); refresh();
+    return status(k === 'base' ? 'Back to the original sound.' : `${tgt.length} clip${tgt.length > 1 ? 's' : ''} now use: ${VLABEL[k]}.`);
+  }
+  VWANT[base] = {kind: k, clip: clip && clip.id, only};
+  const r = await fetch(`/api/voice-start?kind=${k}&src=${encodeURIComponent(base)}`, {method: 'POST'}).then(r => r.json());
+  if (!r.ok) { delete VWANT[base]; status(r.note === 'not set up' ? 'That isn\'t set up on this Mac.' : r.note); }
+  fillVoice();
+});
+let vAudio = null;
+async function hearVoice(base, alt, clip) {
+  if (vAudio) { vAudio.pause(); vAudio = null; }
+  if (playing) togglePlay(false);
+  const inClip = clip && playhead >= clip._start && playhead < clip._start + clip._dur;
+  const t = clip ? clip.in + (inClip ? playhead - clip._start : 0) : 0;
+  for (const [n, word] of [[base, 'Before (original)'], [alt, 'After (cleaned)']]) {
+    status('▶ ' + word + '…');
+    const a = vAudio = new Audio(prevURL(n)); a.currentTime = t;
+    await new Promise(res => { a.addEventListener('canplay', res, {once: true}); a.addEventListener('error', res, {once: true}); setTimeout(res, 3000); });
+    if (vAudio !== a) return;
+    a.play().catch(() => {}); await new Promise(res => setTimeout(res, 4000)); a.pause();
+    if (vAudio !== a) return;
+  }
+  vAudio = null; status('That was before, then after.');
+}
 function field(label, inner) { return `<div class="field"><label>${label}</label>${inner}</div>`; }
 function renderProjectPanel(el) {
   el.innerHTML = head(P.title || NAME, '', '🎬') + `<div class="sub">${P.items.length} pieces · ${fmtShort(total)} long</div>` +
@@ -2441,7 +2539,7 @@ function renderProjectPanel(el) {
       <li>Space plays. B splits. Delete removes. ⌘Z undoes.</li>
       <li>Ask Claude to make changes for you.</li></ul>
       <button class="wide" data-tour>Show me around</button>`) +
-    musicSect();
+    musicSect() + voiceSect();
 }
 // The brief: what this video is for. Claude fills it in when you start and reads it before every change (2026-12-04).
 const BRIEF = [['for', 'What it\'s for', 'Like: a recap of our lake week for the family'], ['who', 'Who will watch', 'Like: grandparents, our kids'],

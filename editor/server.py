@@ -309,6 +309,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json({"version": ver, "project": proj})
             if p == "/api/autocolor":  # "Auto fix" button: gentle color settings from a few frames
                 return self.send_json(auto_color(q.get("src", [""])[0], float(q.get("a", ["0"])[0]), float(q.get("b", ["0"])[0])))
+            if p == "/api/voice":  # the Voice section: which cleaned copies exist, what's running, what's set up
+                return self.send_json(voice_info(q.get("src", [""])[0]))
             if p == "/api/version":  # the editor asks this every second to see if anyone else changed the file
                 f = safe(EDITS, q.get("name", ["video1"])[0] + ".json")
                 return self.send_json({"version": str(f.stat().st_mtime_ns) if f.exists() else "", "project": PROJ.name,
@@ -415,6 +417,11 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 new, made = paths.shape_copy(PROJ, name, shape)
             return self.send_json({"name": new, "made": made})
+        if u.path == "/api/voice-start":  # the Voice section's buttons: clean, strong, line, split
+            kind, src = q.get("kind", [""])[0], q.get("src", [""])[0]
+            if kind not in ("light", "strong", "line", "split") or not (MEDIA / src).is_file() or "/" in src:
+                return self.send_error(400)
+            return self.send_json(voice_start(kind, src, float(q.get("a", ["0"])[0]), float(q.get("b", ["0"])[0])))
         if u.path == "/api/claude-working":  # the Unlock button: a Claude outside Director stopped without saying so
             working.stop(PROJ.work)
             return self.send_json({"ok": True})
@@ -895,6 +902,75 @@ class LiveClaude:
 
 LIVE_CLAUDE = {}
 LIVE_LOCK = threading.Lock()
+
+
+VOICE_JOBS = {}  # (project folder, src) -> {"kind", "state": running|done|failed, "started", "est", "note", "made"}
+
+
+def voice_ready():
+    """Which optional sound tools are set up (a quick look for their files, not a full start-up)."""
+    cp, vp = tools.clean_python(), tools.voice_python()
+    model = pathlib.Path(cp).parent.parent / "model" / "enhancer_stage2" / "ds" / "G" / "default" / "mp_rank_00_model_states.pt" if cp else None
+    return {"clean": bool(cp and model.exists()), "split": bool(vp)}
+
+
+def voice_info(src):
+    sys.path.insert(0, str(ROOT / "edits"))
+    import clean
+    base = clean.base_name(src)
+    stem, ext = pathlib.Path(base).stem, pathlib.Path(base).suffix
+    have = {f.name for f in MEDIA.glob(glob_escape(stem) + "*") if f.is_file() and not f.name.endswith(".part" + f.suffix)}
+    out = {"base": base, "light": stem + " (clean voice)" + ext, "strong": stem + " (clean voice strong)" + ext,
+           "split": stem + " (voice only)" + ext, **{"can_" + k: v for k, v in voice_ready().items()}}
+    out["have"] = [k for k in ("light", "strong", "split") if out[k] in have]
+    job = VOICE_JOBS.get((str(PROJ.root), base))
+    if job:
+        out["job"] = {**job, "elapsed": time.time() - job["started"]}
+    return out
+
+
+def glob_escape(s):
+    import glob
+    return glob.escape(s)
+
+
+def voice_start(kind, src, a=0.0, b=0.0):
+    """Run a clean-up or split in the background; the Voice section asks /api/voice how it's going."""
+    sys.path.insert(0, str(ROOT / "edits"))
+    import clean
+    base = clean.base_name(src)
+    key = (str(PROJ.root), base)
+    if VOICE_JOBS.get(key, {}).get("state") == "running":
+        return {"ok": False, "note": "Already working on this recording."}
+    ready = voice_ready()
+    if not ready["split" if kind == "split" else "clean"]:
+        return {"ok": False, "note": "not set up"}
+    try:  # how long the recording is, from the library list, to guess how long this takes
+        dur = next(float(v.get("dur") or 60) for v in json.loads((WORK / "library.json").read_text())["videos"] if v["name"] == base)
+    except Exception:
+        dur = 60.0
+    if kind == "line":
+        py, cmd, est = tools.clean_python(), ["line", src, str(a), str(b)], 20 + (b - a) * 3
+    elif kind == "split":
+        py, cmd, est = sys.executable, [base], dur * 0.5 + 20
+    else:
+        py, cmd, est = sys.executable, [base] + (["strong"] if kind == "strong" else []), dur * 1.1 + 30
+    script = ROOT / "edits" / ("voice.py" if kind == "split" else "clean.py")
+    job = VOICE_JOBS[key] = {"kind": kind, "state": "running", "started": time.time(), "est": est, "note": "", "made": "", "src": src}
+    root = PROJ.root
+
+    def run():
+        r = subprocess.run([py, str(script), *cmd], cwd=ROOT, env={**os.environ, "AVE_PROJECT": str(root)}, capture_output=True, text=True)
+        done = [l[5:].strip() for l in r.stdout.splitlines() if l.startswith("DONE ")]
+        if r.returncode or not done:
+            job.update(state="failed", note=(r.stdout + r.stderr).strip()[-300:])
+            return
+        made = pathlib.Path(done[-1]).name
+        with lock:  # its preview copy, so the editor can play it
+            subprocess.run([sys.executable, str(EDITOR / "prepare.py")], cwd=ROOT, env={**os.environ, "AVE_PROJECT": str(root)}, capture_output=True)
+        job.update(state="done", made=made)
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
 
 
 def code_stamp():

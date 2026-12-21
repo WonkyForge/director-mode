@@ -34,6 +34,8 @@ When it's done you'll have a **Director** app in your Applications folder. Drag 
 2. Tell Claude about it. The Code tab works best, or click **Talk to Claude** in the editor. Claude asks a few questions, one at a time: what the video is for, who will watch it, how long, and the feel you want. If you have a video you love the look of, share the link.
 3. Point Claude at your folder. Claude copies the files in (your folder is never changed) and builds a first draft. A few minutes is normal.
 4. Watch it in the editor and tell Claude what to change. While you talk or type to Claude, click a spot on the timeline and Claude knows exactly where you mean ("cut this clip here").
+**Echoey voice, or music under the talking?** Click a clip and open 🎙 Voice in the panel on the right. Take out echo cleans up a voice recorded in an echoey room; Keep only the voice takes out music that was playing. Both work on the whole recording, so every clip cut from it changes together. Hear before and after lets you compare, and Back to my original sound undoes it. These are optional extras: if one isn't set up on your Mac yet, the panel says how to add it.
+
 **Can I edit while Claude works?** You can watch, but not change things. While Claude is working, the timeline glows yellow and a note says "Claude is working on your video." You can still play the video, move the red line, scroll, and ask Claude for more changes: each one waits its turn and remembers where the red line was when you asked. Editing comes back on its own when Claude is done, with a note that Claude finished. This keeps your changes and Claude's from writing over each other.
 5. When you like it, click **Make the video**. You can also make smaller copies for email or texting.
 
