@@ -417,6 +417,11 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 new, made = paths.shape_copy(PROJ, name, shape)
             return self.send_json({"name": new, "made": made})
+        if u.path in ("/api/voice-add", "/api/voice-add-stop"):  # add a voice tool from the panel, or ✕ to stop that
+            what = q.get("what", [""])[0]
+            if what not in ADDONS:
+                return self.send_error(400)
+            return self.send_json(addon_start(what) if u.path == "/api/voice-add" else addon_stop(what))
         if u.path == "/api/voice-stop":
             return self.send_json(voice_stop(q.get("src", [""])[0]))
         if u.path == "/api/voice-start":  # the Voice section's buttons: clean, strong, line, split
@@ -994,7 +999,51 @@ def voice_ready():
     """Which optional sound tools are set up (a quick look for their files, not a full start-up)."""
     cp, vp = tools.clean_python(), tools.voice_python()
     model = pathlib.Path(cp).parent.parent / "model" / "enhancer_stage2" / "ds" / "G" / "default" / "mp_rank_00_model_states.pt" if cp else None
-    return {"clean": bool(cp and model.exists()), "split": bool(vp)}
+    split = bool(vp) and any((pathlib.Path(vp).parent.parent / "lib").glob("python*/site-packages/demucs"))
+    if os.environ.get("AVE_PRETEND_NO_VOICE"):  # tests: see the panel the way a Mac without them sees it
+        return {"clean": False, "split": False}
+    return {"clean": bool(cp and model.exists()), "split": split}
+
+
+# Adding a voice tool from the panel (2026-12-21): the switch is grayed out with an "Add it" offer until it's set up.
+ADDONS = {"clean": {"cmd": "clean", "dir": "clean", "gb": 1.7, "mins": "5 to 15"},
+          "split": {"cmd": "voice", "dir": "voice", "gb": 1.5, "mins": "5 to 15"}}
+ADD_JOBS = {}  # "clean" or "split" -> {"state": running|done|failed|stopped, "started", "note"}
+
+
+def addon_start(what):
+    a = ADDONS[what]
+    if ADD_JOBS.get(what, {}).get("state") == "running":
+        return {"ok": True}
+    folder = tools.TOOLS / a["dir"]
+    job = ADD_JOBS[what] = {"state": "running", "started": time.time(), "note": "", "new": not folder.exists()}
+
+    def run():
+        pr = PROCS[("add", what)] = start_job([sys.executable, str(ROOT / "setup.py"), a["cmd"]], cwd=ROOT,
+                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        out = pr.communicate()[0]
+        PROCS.pop(("add", what), None)
+        if job["state"] == "stopped":
+            return
+        if pr.returncode == 0 and voice_ready()[what]:
+            job.update(state="done")
+        else:
+            job.update(state="failed", note=[l for l in out.splitlines() if l.strip()][-1][:300] if out.strip() else "")
+            if job["new"]:
+                shutil.rmtree(folder, ignore_errors=True)  # a half-made one would look ready when it isn't
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+def addon_stop(what):
+    job = ADD_JOBS.get(what)
+    if not job or job["state"] != "running":
+        return {"ok": False}
+    job["state"] = "stopped"
+    stop_tree(PROCS.pop(("add", what), None))
+    if job["new"]:  # throw away what it had downloaded so far
+        shutil.rmtree(tools.TOOLS / ADDONS[what]["dir"], ignore_errors=True)
+    return {"ok": True}
 
 
 def voice_info(src):
@@ -1006,6 +1055,7 @@ def voice_info(src):
     out = {"base": base, "light": stem + " (clean voice)" + ext, "strong": stem + " (clean voice strong)" + ext,
            "split": stem + " (voice only)" + ext, **{"can_" + k: v for k, v in voice_ready().items()}}
     out["have"] = [k for k in ("light", "strong", "split") if out[k] in have]
+    out["add"] = {k: {**ADDONS[k], **({"job": {**ADD_JOBS[k], "elapsed": time.time() - ADD_JOBS[k]["started"]}} if k in ADD_JOBS else {})} for k in ADDONS}
     job = VOICE_JOBS.get((str(PROJ.root), base))
     if job:
         out["job"] = {**job, "elapsed": time.time() - job["started"]}

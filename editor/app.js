@@ -2437,6 +2437,14 @@ const VTAG = / \((clean voice( strong| \d+)?|voice only)\)(?=\.[^.]+$)/;
 const baseOf = n => n.replace(VTAG, '');
 const isFixed = n => / \(clean voice \d+\)(?=\.[^.]+$)/.test(n);
 const VLABEL = {base: 'the sound as recorded', light: 'echo removed', strong: 'echo removed', split: 'music stripped'};
+const ADDED = new Set();  // voice tools added from the panel this visit (say "ready" once)
+// A voice tool that isn't on this Mac yet: its switch is grayed out, with an offer to add it (and a ✕ while it's added)
+function addOffer(k, a) {
+  const name = k === 'clean' ? 'Remove echo' : 'Strip music', j = a.job;
+  if (j && j.state === 'running') return `<div class="vjob jobBox"><button class="jobX" data-addstop="${k}" title="Stop adding it. Nothing is kept.">✕</button>Adding ${name}… this takes about ${a.mins} minutes. You can keep editing.</div>`;
+  const why = j && j.state === 'failed' ? `<div class="vnote err">That didn't finish. ${esc(j.note || '')} You can try again.</div>` : '';
+  return why + `<div class="vadd">${name} is a free add-on I can set up on this Mac. It uses about ${a.gb} GB of space and takes about ${a.mins} minutes to download. <button class="vsm" data-add="${k}">Add it</button></div>`;
+}
 const VSTOP = new Set();  // recordings whose clean-up was just stopped with the ✕ (say so once)
 const VWANT = {};  // recording -> what to do when its clean-up finishes {kind, clip, only}
 let voiceTimer = null;
@@ -2456,6 +2464,10 @@ async function fillVoice() {
     const clip = box.dataset.clip && findItem(box.dataset.clip), grp = vGroup(vi.base), plain = grp.filter(x => !isFixed(x.src));
     const job = vi.job, want = VWANT[vi.base];
     if (job && job.state === 'running') running = true;
+    if (Object.values(vi.add || {}).some(a => a.job && a.job.state === 'running')) running = true;
+    if (Object.entries(vi.add || {}).some(([k, a]) => a.job && a.job.state === 'done' && !ADDED.has(k))) {  // just finished adding one
+      Object.entries(vi.add).forEach(([k, a]) => { if (a.job && a.job.state === 'done' && !ADDED.has(k)) { ADDED.add(k); status((k === 'clean' ? 'Remove echo' : 'Strip music') + ' is ready to use.'); } });
+    }
     if (job && job.state === 'done' && want && job.made) {  // what they asked for is ready: use it now
       delete VWANT[vi.base]; LIB = await fetch('/api/library').then(r => r.json()); LIB.videos.forEach(v => VDUR[v.name] = v.dur);
       const tgt = want.kind === 'line' ? [findItem(want.clip)].filter(Boolean) : want.only ? [findItem(want.clip)].filter(Boolean) : plain;
@@ -2474,10 +2486,10 @@ async function fillVoice() {
     else if (job && job.state === 'failed') h += `<div class="vnote err">That stopped before it finished. ${esc(job.note.split('\n').pop())}</div>`;
     else {  // plain switches, like the rest of the panel (the owner's wording, 2026-12-21)
       const sw = (k, on) => `<input type="checkbox" data-vsw="${k}"${on ? ' checked' : ''}>`;
-      h += vi.can_clean ? field('Remove echo', sw('light', ['light', 'strong', 'fixed'].includes(ck)) + tip('Takes the room echo and hiss out of the talking. Turn it off to go back to the sound as it was recorded.'))
-        : '<div class="vnote">Remove echo isn\'t set up on this Mac. Ask Claude: "set up the voice clean-up" (free, about 1.7 GB).</div>';
-      h += vi.can_split ? field('Strip music from clip', sw('split', ck === 'split') + tip('If music was already playing when this was filmed, this takes that music out and keeps the voice, so it won\'t clash with the music you add.'))
-        : '<div class="vnote">Strip music isn\'t set up on this Mac. Ask Claude: "set up the voice splitter" (free, about 1.5 GB).</div>';
+      h += field('Remove echo', (vi.can_clean ? sw('light', ['light', 'strong', 'fixed'].includes(ck)) : '<input type="checkbox" disabled>') + tip('Takes the room echo and hiss out of the talking. Turn it off to go back to the sound as it was recorded.'));
+      if (!vi.can_clean) h += addOffer('clean', vi.add.clean);
+      h += field('Strip music from clip', (vi.can_split ? sw('split', ck === 'split') : '<input type="checkbox" disabled>') + tip('If music was already playing when this was filmed, this takes that music out and keeps the voice, so it won\'t clash with the music you add.'));
+      if (!vi.can_split) h += addOffer('split', vi.add.split);
       if (clip && grp.length > 1) h += field('Only this clip', '<input type="checkbox" data-vonly>' + tip(`Off: all ${grp.length} clips from this recording change together${grp.length - plain.length ? ' (except ones cleaned on their own)' : ''}. On: only this clip changes.`));
       const alt = ck !== 'base' ? cur : null;
       h += '<div class="vrow">' + (alt ? `<button class="vsm" data-vhear="${esc(alt)}" data-vbase="${esc(vi.base)}">▶ Hear the difference</button>${tip('Plays 4 seconds as it was recorded, then the same 4 seconds cleaned up, so you can tell if it helped.')}` : '') +
@@ -2495,6 +2507,8 @@ $('#inspector').addEventListener('click', async e => {
   const base = box.dataset.base, clip = box.dataset.clip && findItem(box.dataset.clip), only = !!box.querySelector('[data-vonly]:checked');
   const vi = await fetch('/api/voice?src=' + encodeURIComponent(base)).then(r => r.json());
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) { await fetch('/api/voice-add?what=' + b.dataset.add, {method: 'POST'}); return fillVoice(); }
+  if (b.dataset.addstop) { await fetch('/api/voice-add-stop?what=' + b.dataset.addstop, {method: 'POST'}); status('Stopped. Nothing was added.'); return fillVoice(); }
   if (b.dataset.vstop !== undefined) {
     delete VWANT[base]; VSTOP.add(base);
     await fetch('/api/voice-stop?src=' + encodeURIComponent(base), {method: 'POST'});

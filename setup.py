@@ -213,13 +213,24 @@ def check_listen():
     return True, f"ready ({where(LISTEN)})"
 
 
+def new_python():
+    """A Python 3.10 to 3.12 for the optional add-ons (their parts need one). Looks in the usual places, including
+    Homebrew's own folders, which aren't always on the search path (an add-on failed from the panel that way, 2026-12-21)."""
+    v = [f"3.{n}" for n in (12, 11, 10)]
+    places = [tools.render_python(), str(ENV / "bin" / "python")] + [shutil.which("python" + x) for x in v] + \
+             [f"{b}/opt/python@{x}/bin/python{x}" for x in v for b in ("/opt/homebrew", "/usr/local")]
+    for py in places:
+        if py and pathlib.Path(py).exists():
+            c, out = run([py, "-c", "import sys; print((3, 10) <= sys.version_info[:2] <= (3, 12))"])
+            if not c and "True" in out:
+                return py
+    raise RuntimeError("This Mac needs a newer Python (3.10 to 3.12) for this. Ask Claude to add one.")
+
+
 def fix_listen():
     """A small Python just for listening: a sound library (librosa) and a free AI model (CLAP) that matches
     sounds to words like "calm" or "acoustic guitar". About 1.3 GB plus a 600 MB model, all inside .tools."""
-    base = tools.render_python()
-    c, ver = run([base, "-c", "import sys; print(sys.version_info >= (3, 10))"])
-    if c or "True" not in ver:
-        base = shutil.which("python3.12") or shutil.which("python3.11") or shutil.which("python3.10") or base
+    base = new_python()
     if not (LISTEN / "bin" / "python").exists():
         c, out = run([base, "-m", "venv", str(LISTEN)], timeout=300)
         if c:
@@ -253,7 +264,7 @@ def check_voice():
 def fix_voice():
     """Demucs, a free open-source tool that splits a voice from the music under it. About 1.5 GB inside .tools.
     Only added when someone asks (python3 setup.py voice); never part of the normal setup."""
-    base = shutil.which("python3.12") or shutil.which("python3.11") or shutil.which("python3.10") or tools.render_python()
+    base = new_python()
     if not (VOICE / "bin" / "python").exists():
         c, out = run([base, "-m", "venv", str(VOICE)], timeout=300)
         if c:
@@ -303,7 +314,7 @@ def check_clean():
 def fix_clean():
     """Resemble Enhance, a free open-source tool that takes room echo and hiss out of a voice. About 1.7 GB inside .tools.
     Only added when someone asks (python3 setup.py clean); never part of the normal setup."""
-    base = shutil.which("python3.12") or shutil.which("python3.11") or shutil.which("python3.10") or tools.render_python()
+    base = new_python()
     if not (CLEAN / "bin" / "python").exists():
         c, out = run([base, "-m", "venv", str(CLEAN)], timeout=300)
         if c:

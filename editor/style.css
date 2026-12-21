@@ -842,3 +842,6 @@ body.simple:not(.insProj) #viewerWrap{padding-right:384px}
 .jobBox{position:relative;padding-right:30px}.jobBox > .jobX{position:absolute;top:0;right:0}
 #lockNote{position:relative;padding-right:40px}#lockNote > .jobX{position:absolute;top:6px;right:8px;color:#e9e2cc}
 #makeStop{margin-left:-4px;align-self:center}#makeStop[hidden]{display:none}
+.voiceBox input[type=checkbox]:disabled{opacity:.35;cursor:not-allowed}
+.voiceBox .vadd{font-size:11px;color:var(--muted);margin:2px 0 8px;padding:6px 8px;border:1px dashed var(--line);border-radius:3px}
+.voiceBox .vadd button{margin-left:4px}
