@@ -822,14 +822,23 @@ body.simple:not(.insProj) #viewerWrap{padding-right:384px}
 .mtools .mease{display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;white-space:nowrap}
 
 /* Voice section */
-.voiceBox{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;font-size:12px}
+.voiceBox{border:1px solid var(--line);border-radius:3px;padding:6px 8px;margin:6px 0;font-size:11.5px}
+.voiceBox .field{margin:4px 0}.voiceBox .field label{flex:1;color:var(--text,#eee)}
+.voiceBox button.vsm{border-radius:3px;padding:3px 8px;font-size:11px}
 .voiceBox .vrec{margin-bottom:6px;color:var(--muted)}.voiceBox .vrec b{color:var(--text,#eee)}
 .voiceBox .vrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:5px 0}
 .voiceBox .vrow>span{min-width:92px;color:var(--muted)}
-.voiceBox button.vb.on{background:var(--accent);color:#111;border-color:var(--accent);font-weight:700}
 .voiceBox button small{opacity:.6;font-size:10px;margin-left:3px}
 .voiceBox .vnote{color:var(--muted);font-size:11px;margin:5px 0}.voiceBox .vnote.err{color:#ff8a7a}
-.voiceBox .vjob{font-size:12px}.voiceBox .vbar{height:6px;background:#2a2a2a;border-radius:4px;overflow:hidden;margin:4px 0 6px}
-.voiceBox .vbar i{display:block;height:100%;background:var(--accent);transition:width 1.5s linear}
+.voiceBox .vjob{font-size:12px}.voiceBox .vbar{height:4px;background:#2a2a2a;border-radius:1px;overflow:hidden;margin:4px 0 6px}
+.voiceBox .vbar i{display:block;height:100%;background:#cfd3da;transition:width 1.5s linear}
 .voiceBox .vonly{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted);margin-top:6px}
 .vhint{font-size:11px;color:var(--muted);margin:2px 0 6px}
+
+/* The ✕ that stops a long job (2026-12-21): always in the top right corner of its box, so no one feels stuck */
+.jobX{background:transparent;border:1px solid currentColor;color:#bbb;border-radius:50%;width:22px;height:22px;padding:0;font-size:11px;line-height:20px;cursor:pointer;flex:none}
+.jobX:hover{color:#fff;background:#b3261e;border-color:#b3261e}
+.jobX.inline{border-radius:12px;width:auto;padding:0 8px;margin-left:6px}
+.jobBox{position:relative;padding-right:30px}.jobBox > .jobX{position:absolute;top:0;right:0}
+#lockNote{position:relative;padding-right:40px}#lockNote > .jobX{position:absolute;top:6px;right:8px;color:#e9e2cc}
+#makeStop{margin-left:-4px;align-self:center}#makeStop[hidden]{display:none}

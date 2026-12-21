@@ -417,6 +417,8 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 new, made = paths.shape_copy(PROJ, name, shape)
             return self.send_json({"name": new, "made": made})
+        if u.path == "/api/voice-stop":
+            return self.send_json(voice_stop(q.get("src", [""])[0]))
         if u.path == "/api/voice-start":  # the Voice section's buttons: clean, strong, line, split
             kind, src = q.get("kind", [""])[0], q.get("src", [""])[0]
             if kind not in ("light", "strong", "line", "split") or not (MEDIA / src).is_file() or "/" in src:
@@ -474,8 +476,12 @@ class H(BaseHTTPRequestHandler):
             data = self.rfile.read(int(self.headers["Content-Length"]))
             return self.send_json(transcribe(data) if data else {"text": "", "words": []})
         name = q.get("name", ["video1"])[0]
-        if u.path in ("/api/render", "/api/open", "/api/chat", "/api/smaller") and not re.fullmatch(r"[\w-]+", name):
+        if u.path in ("/api/render", "/api/open", "/api/chat", "/api/smaller", "/api/render-stop", "/api/chat-stop") and not re.fullmatch(r"[\w-]+", name):
             return self.send_error(400)
+        if u.path == "/api/render-stop":
+            return self.send_json(stop_render(name))
+        if u.path == "/api/chat-stop":
+            return self.send_json(stop_chat(name))
         if u.path == "/api/render":
             return self.send_json(start_render(name, q.get("size", ["full"])[0]))
         if u.path == "/api/open":  # show the finished video in QuickTime (or in Finder, with show=1)
@@ -653,9 +659,15 @@ def make_smaller(name, size):
         kbps = int(max(250, min(1500, 15 * 8 * 1000 / max(dur, 1) - 96)))  # 15 MB spread over the whole video
         rate = ["-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.4)}k", "-bufsize", f"{kbps * 2}k", "-preset", "medium", "-b:a", "96k"]
     tmp = out.with_name(out.stem + ".part.mp4")
-    r = subprocess.run([str(tools.ffmpeg()), "-v", "error", "-y", "-i", str(full), "-vf", scale, "-c:v", "libx264",
-                        "-pix_fmt", "yuv420p", *rate, "-c:a", "aac", "-movflags", "+faststart", str(tmp)],
-                       capture_output=True, text=True)
+    pr = PROCS[("smaller",) + key] = start_job([str(tools.ffmpeg()), "-v", "error", "-y", "-i", str(full), "-vf", scale, "-c:v", "libx264",
+                                               "-pix_fmt", "yuv420p", *rate, "-c:a", "aac", "-movflags", "+faststart", str(tmp)],
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    r = subprocess.CompletedProcess(pr.args, None, "", pr.communicate()[1])
+    r.returncode = pr.returncode
+    PROCS.pop(("smaller",) + key, None)
+    if SMALLER.get(key, {}).get("state") == "stopped":
+        tmp.unlink(missing_ok=True)
+        return
     if r.returncode != 0:
         tmp.unlink(missing_ok=True)
         SMALLER[key] = {"state": "failed", "size": size, "detail": r.stderr.strip()[-400:]}
@@ -685,10 +697,39 @@ def start_render(name, size="full"):
     log = WORK / f"render_{name}.log"
     py = tools.render_python()
     env = {**os.environ, "AVE_PROJECT": str(PROJ.root), **({"AVE_NO_DOWNLOAD": "1"} if size != "full" else {})}
-    proc = subprocess.Popen([str(py), str(ROOT / "edits" / "render.py"), name], cwd=ROOT, env=env,
-                            stdout=open(log, "w"), stderr=subprocess.STDOUT)
-    RENDERS[key] = {"proc": proc, "log": log, "started": datetime.datetime.now(), "size": size}
+    proc = start_job([str(py), str(ROOT / "edits" / "render.py"), name], cwd=ROOT, env=env,
+                     stdout=open(log, "w"), stderr=subprocess.STDOUT)
+    RENDERS[key] = {"proc": proc, "log": log, "started": datetime.datetime.now(), "size": size, "last": PROJ.finished_file(name)}
     return render_status(name)
+
+
+def stop_render(name):
+    """The ✕ next to Making…: stop making the video. The last finished video stays (or comes back) as it was."""
+    key = (str(PROJ.root), name)
+    r = RENDERS.get(key)
+    stopped = False
+    if r and stop_tree(r["proc"]):
+        stopped = r["stopped"] = True
+        t0 = r["started"].timestamp()
+        for f in PROJ.out.glob("*.mp4") if PROJ.out.exists() else []:  # a half-written video from this run
+            if f.stat().st_mtime >= t0:
+                to_trash(f, "unfinished")
+        last = r.get("last")
+        if last and not last.exists():  # it was already moved to the Trash to make room: bring it back
+            try:
+                old = sorted((f for f in (pathlib.Path.home() / ".Trash").glob(glob_escape(last.stem) + " (old, replaced *).mp4")
+                              if f.stat().st_mtime >= t0 - 5 or f.stat().st_ctime >= t0 - 5), key=lambda f: f.stat().st_ctime)
+            except OSError:  # macOS can keep programs out of the Trash; then it stays there for you to put back
+                old = []
+            if old:
+                shutil.move(str(old[-1]), str(last))
+    st = SMALLER.get(key, {})
+    if st.get("state") == "running":
+        st["state"] = "stopped"
+        stopped = stop_tree(PROCS.pop(("smaller",) + key, None)) or stopped
+        if r:
+            r["stopped"] = True
+    return {"ok": stopped}
 
 
 def render_status(name):
@@ -700,6 +741,8 @@ def render_status(name):
     m = [x for x in m if x]
     pct = int(int(m[-1].group(1)) / int(m[-1].group(2)) * 90) if m else 0
     code = r["proc"].poll()
+    if r.get("stopped"):
+        return {"state": "stopped"}
     if code is None:
         return {"state": "running", "pct": pct, "secs": (datetime.datetime.now() - r["started"]).seconds}
     done = any(l.startswith("DONE") for l in lines)
@@ -864,6 +907,7 @@ class LiveClaude:
     def __init__(self, key, cmd, cwd, env):
         import queue
         self.key, self.used, self.q = key, datetime.datetime.now(), queue.Queue()
+        self.stopped = False
         self.proc = subprocess.Popen(cmd + ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
                                      cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True)
@@ -899,9 +943,48 @@ class LiveClaude:
         except Exception:
             pass
 
+    def stop(self):  # the ✕ on "Claude is working": end this answer now (what it already changed stays, and Undo takes it back)
+        self.stopped = True
+        for child in subprocess.run(["pgrep", "-P", str(self.proc.pid)], capture_output=True, text=True).stdout.split():
+            subprocess.run(["pkill", "-TERM", "-P", child], capture_output=True)  # what it was running (ffmpeg and such)
+            subprocess.run(["kill", "-TERM", child], capture_output=True)
+        self.close()
+
 
 LIVE_CLAUDE = {}
 LIVE_LOCK = threading.Lock()
+
+
+# Every long job can be stopped with its ✕ (the owner's rule, 2026-12-21: "so they don't feel stuck").
+# Each job runs in its own process group, so stopping it also stops what it started (ffmpeg, avconvert).
+PROCS = {}  # (job kind, project folder, name) -> the running process
+
+
+def start_job(cmd, **kw):
+    return subprocess.Popen(cmd, start_new_session=True, **kw)
+
+
+def stop_tree(proc):
+    import signal
+    if not proc or proc.poll() is not None:
+        return False
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.wait(timeout=3)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    return True
+
+
+def to_trash(f, why="stopped"):
+    f = pathlib.Path(f)
+    if f.exists():
+        shutil.move(str(f), str(pathlib.Path.home() / ".Trash" / f"{f.stem} ({why} {datetime.datetime.now():%Y-%m-%d %H%M%S}){f.suffix}"))
 
 
 VOICE_JOBS = {}  # (project folder, src) -> {"kind", "state": running|done|failed, "started", "est", "note", "made"}
@@ -959,17 +1042,52 @@ def voice_start(kind, src, a=0.0, b=0.0):
     job = VOICE_JOBS[key] = {"kind": kind, "state": "running", "started": time.time(), "est": est, "note": "", "made": "", "src": src}
     root = PROJ.root
 
+    pk = ("voice",) + key
+
     def run():
-        r = subprocess.run([py, str(script), *cmd], cwd=ROOT, env={**os.environ, "AVE_PROJECT": str(root)}, capture_output=True, text=True)
-        done = [l[5:].strip() for l in r.stdout.splitlines() if l.startswith("DONE ")]
-        if r.returncode or not done:
-            job.update(state="failed", note=(r.stdout + r.stderr).strip()[-300:])
+        env = {**os.environ, "AVE_PROJECT": str(root)}
+        pr = PROCS[pk] = start_job([py, str(script), *cmd], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        out = pr.communicate()[0]
+        if job.get("stopped"):
+            return
+        done = [l[5:].strip() for l in out.splitlines() if l.startswith("DONE ")]
+        if pr.returncode or not done:
+            job.update(state="failed", note=out.strip()[-300:])
             return
         made = pathlib.Path(done[-1]).name
+        job["file"] = made
         with lock:  # its preview copy, so the editor can play it
-            subprocess.run([sys.executable, str(EDITOR / "prepare.py")], cwd=ROOT, env={**os.environ, "AVE_PROJECT": str(root)}, capture_output=True)
-        job.update(state="done", made=made)
+            if job.get("stopped"):
+                return
+            PROCS[pk] = start_job([sys.executable, str(EDITOR / "prepare.py")], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            PROCS[pk].wait()
+        if not job.get("stopped"):
+            job.update(state="done", made=made)
     threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+def voice_stop(src):
+    """The ✕ on a running clean-up: stop it and throw away its half-made copy. The clips never changed."""
+    sys.path.insert(0, str(ROOT / "edits"))
+    import clean
+    base = clean.base_name(src)
+    key = (str(PROJ.root), base)
+    job = VOICE_JOBS.get(key)
+    if not job or job.get("state") != "running":
+        return {"ok": False}
+    job["stopped"] = True
+    stop_tree(PROCS.pop(("voice",) + key, None))
+    stem = pathlib.Path(base).stem
+    for f in MEDIA.glob(glob_escape(stem) + "*"):  # a half-written copy
+        if ".part" in f.name:
+            f.unlink(missing_ok=True)
+    if job.get("file"):  # finished but not used yet: it goes to the Trash, so nothing is left behind
+        to_trash(MEDIA / job["file"])
+        prev = WORK / "preview"
+        for f in prev.glob(glob_escape(pathlib.Path(job["file"]).stem) + "*") if prev.exists() else []:
+            to_trash(f) if f.suffix == ".mp4" and ".tmp" not in f.name else f.unlink(missing_ok=True)
+    job.update(state="stopped")
     return {"ok": True}
 
 
@@ -989,6 +1107,14 @@ def close_quiet_claudes():
 
 
 threading.Thread(target=close_quiet_claudes, daemon=True).start()
+
+
+def stop_chat(name):
+    with LIVE_LOCK:
+        live = [lc for k, lc in LIVE_CLAUDE.items() if k[:2] == (str(PROJ.root), name)]
+    for lc in live:
+        lc.stop()
+    return {"ok": bool(live)}
 
 
 def chat_with_claude(name, message, context, warm_only=False):
@@ -1041,6 +1167,14 @@ def chat_with_claude(name, message, context, warm_only=False):
         return {"ok": bool(lc)}
     if lc:
         d = lc.ask(prompt)
+        if lc.stopped:
+            with LIVE_LOCK:
+                if LIVE_CLAUDE.get(key) is lc:
+                    LIVE_CLAUDE.pop(key)
+            reply = "Stopped."
+            st["log"] = (st["log"] + [{"who": "you", "text": message}, {"who": "claude", "text": reply, "ok": True}])[-100:]
+            f.write_text(json.dumps(st, ensure_ascii=False, indent=1))
+            return {"ok": True, "reply": reply, "stopped": True}
         if not d or d.get("is_error"):
             with LIVE_LOCK:
                 LIVE_CLAUDE.pop(key, None)
