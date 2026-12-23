@@ -1,6 +1,22 @@
 {
-  "version": "2.2.6",
+  "version": "2.3",
   "changes": [
+    {
+      "version": "2.3",
+      "date": "2026-12-23",
+      "new": [
+        "Storyboard first: before building a video, Claude can show you a numbered list of shots to read, change and OK. Open it any time with the 📋 Storyboard button.",
+        "Cuts can land on the beat of your song, and talking clips stay whole.",
+        "Voice clean-up (click a clip, then 🎙 Voice): Remove echo, Strip music from clip, Hear the difference, and back to the original any time. These are free extras. If one isn't on your Mac yet, its Add it button says how much space and time it takes.",
+        "Smooth start and stop: slides and pushes can start gently and settle gently, with no jerk.",
+        "New looks: notebook pages with a window for a face, pen notes, taped pictures, a sliding photo wall, a Color tag label, and Steady phrase captions.",
+        "Anything that takes a while now has a ✕ that stops it. Your clips stay as they were.",
+        "While Claude works on your video, the timeline glows and locks so your changes and Claude's can't write over each other. You can still play the video and ask for more.",
+        "Changes you make to Director itself are kept on your own list, and updates keep them. You can also share a change with a friend from the new Shared changes page (the gear, then Shared changes).",
+        "Finished videos: the sound stays in step with the picture in videos with many clips, and there's no dip in sound where one clip carries straight on into the next.",
+        "Open Director windows refresh themselves after an update."
+      ]
+    },
     {
       "version": "2.2.6",
       "date": "2026-12-15",

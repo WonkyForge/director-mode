@@ -38,7 +38,7 @@ Go one step at a time. Don't rush to build.
    - Before building, run `storyboard.py status <video>`. Build only when it says `ok`. It also lists what they changed and their note: follow those exactly. If they say OK in words instead of clicking, run `storyboard.py ok <video>`. Never mark it OK yourself.
    - If they change a shot after the OK, it turns back into a draft. Ask before building again.
    - Several short clips from one long video (like Shorts from a talk): one storyboard for each clip (`short1`, `short2`...). They all show on the one page, and **Not this one** sets a clip aside, so they pick which ones get made. Build only the ones that are `ok`.
-   - Write shots in plain words a person can picture ("Alexis up close, smiling"), not file names. Keep the total near the length in the brief.
+   - Write shots in plain words a person can picture ("Maya up close, smiling"), not file names. Keep the total near the length in the brief.
    - The editor's own Ask Claude box doesn't do this step yet: its Start button still builds the first draft right away. There, make a storyboard only if they ask for one.
    - Skip the storyboard only for small changes to a video that's already built, or when they say to skip it ("just build it").
 5. **Build the first draft** from the OK'd storyboard, shot by shot and in its order, by writing the items into `Videos/videoN.json` (format below). Open with a title, keep clips short (3 to 6 seconds is usual; let good talking moments run), mix photos and clips, follow the order things happened unless the brief says otherwise, and match music to the feel.
